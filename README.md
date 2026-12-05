@@ -1,0 +1,1 @@
+Bine ati venit la HackItAll 2026
