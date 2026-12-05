@@ -55,8 +55,8 @@ test(`wallet runs in ${mock ? 'mock' : 'live'} mode`, async ({ page, context }) 
 
     await page.getByRole('button', { name: 'Valid Pass' }).click()
     await expect(page.getByRole('heading', { name: 'ORIGIN Human Pass' })).toBeVisible()
-    await page.getByRole('button', { name: /Inspect signed pass/ }).click()
-    await expect(page.getByText('Compact Ed25519 Signed Pass (JWT)')).toBeVisible()
+    await expect(page.getByText('ORIGIN Authority', { exact: true })).toBeVisible()
+    await expect(page.getByText(/signed pass/i)).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Log out' }).click()
     await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible()

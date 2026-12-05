@@ -47,7 +47,6 @@ export function LoginPage({ onSuccess }: { onSuccess: (session: SessionView) => 
     <div className="mx-auto max-w-md py-6 sm:py-10">
       <Card
         title="Authority verifier sign-in"
-        subtitle="Authenticate with an administrator account to review physical enrollments, issue Human Passes, and inspect the audit log."
         accent="teal"
       >
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>

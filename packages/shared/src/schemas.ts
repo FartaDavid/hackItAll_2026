@@ -81,7 +81,9 @@ export const walletStatus = z.strictObject({
   status: z.enum(['registered', 'pending', 'approved', 'rejected', 'expired', 'revoked']),
   enrollment: enrollment.nullable(),
   pass: z.strictObject({
-    id: idSchema, status: passStatus, issuedAt: unixSeconds, expiresAt: unixSeconds, jwt: z.string().min(1),
+    id: idSchema, status: passStatus, issuedAt: unixSeconds, expiresAt: unixSeconds,
+    // Display name of the authority that accepted the enrollment and issued the pass.
+    authority: z.string().min(1),
   }).nullable(),
 })
 export const rosterSeat = z.strictObject({ seatCode, label: z.string(), issued: z.boolean() })

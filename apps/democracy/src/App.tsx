@@ -50,7 +50,6 @@ export function App() {
   return (
     <AppChrome
       appName="ORIGIN Democracy"
-      appSubtitle="Public voting comparison and per-action Human Origin verification"
       accentLabel="Democracy"
       principal={isPrivileged ? session.principal : null}
       navItems={navItems}

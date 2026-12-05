@@ -71,7 +71,6 @@ export function EnrollmentQrCard({
   return (
     <Card
       title="Present for in-person verification"
-      subtitle="Show this QR code or share the manual code with the ORIGIN Authority verifier. This page checks for approval automatically every 2 seconds."
       accent="amber"
       badge={<StatusBadge tone="pending">Pending verification</StatusBadge>}
     >

@@ -76,7 +76,6 @@ export function App() {
   return (
     <AppChrome
       appName="ORIGIN Wallet"
-      appSubtitle="Passkey identity, enrollment QR, and per-action consent"
       accentLabel="Wallet"
       principal={isSignedIn ? 'wallet' : null}
       navItems={navItems}

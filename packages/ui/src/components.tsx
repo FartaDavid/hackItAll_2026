@@ -439,7 +439,6 @@ export type NavItem = {
 
 export function AppChrome({
   appName,
-  appSubtitle,
   accentLabel,
   principal,
   navItems = [],
@@ -451,7 +450,6 @@ export function AppChrome({
   children,
 }: {
   appName: string
-  appSubtitle: string
   accentLabel: string
   principal?: string | null
   navItems?: NavItem[]
@@ -496,7 +494,6 @@ export function AppChrome({
                   {accentLabel}
                 </span>
               </div>
-              <p className="text-xs text-origin-muted">{appSubtitle}</p>
             </div>
           </div>
 
@@ -549,14 +546,7 @@ export function AppChrome({
 
       <footer className="mt-12 border-t border-origin-border bg-origin-surface/65">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-xs text-origin-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div>
-            <p className="font-medium text-origin-text/90">
-              ORIGIN 2080 — Proof of Human Origin
-            </p>
-            <p className="mt-0.5">
-              Being human is no longer a behavior. It&apos;s an origin. Credentials rely on trusted in-person enrollment and user-verified authenticators.
-            </p>
-          </div>
+          <p className="font-medium text-origin-text/90">ORIGIN 2080</p>
           {ecosystemLinks && ecosystemLinks.length > 0 && (
             <nav aria-label="ORIGIN 2080 websites" className="flex flex-wrap items-center gap-2">
               {ecosystemLinks.map(link => (

@@ -1,4 +1,4 @@
-import { localOrigin, routes } from '@origin/shared'
+import { localApps, localOrigin, routes } from '@origin/shared'
 import type { AppName, ErrorCode, RouteId, RouteOutput, SessionView } from '@origin/shared'
 import type { Transport } from './index.js'
 
@@ -9,34 +9,9 @@ const challengeOptions = { challenge: csrfToken, rpId: 'wallet.localhost', timeo
 const question = 'Should autonomous artificial intelligence systems have the same voting rights as biological humans?'
 const mockTime = 1796486400
 
-function toBase64Url(input: string): string {
-  const bytes = new TextEncoder().encode(input)
-  let binary = ''
-  for (const b of bytes) binary += String.fromCharCode(b)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
-}
-
-function makeMockPassJwt(passId: string, issuedAt: number, expiresAt: number): string {
-  const header = toBase64Url(JSON.stringify({ alg: 'Ed25519', typ: 'origin-human-pass+jwt', kid: 'origin-demo-1' }))
-  const payload = toBase64Url(JSON.stringify({
-    iss: localOrigin('authority'),
-    aud: 'origin-verifier',
-    jti: passId,
-    sub: 'holder_demo_01',
-    credential_type: 'ORIGIN_HUMAN_PASS',
-    verification_method: 'IN_PERSON_DEMO_ROSTER',
-    cnf: { webauthn_binding: csrfToken },
-    iat: issuedAt,
-    exp: expiresAt,
-  }))
-  const signature = 'D'.repeat(85) + 'A'
-  return `${header}.${payload}.${signature}`
-}
-
-const sampleJwt = makeMockPassJwt('pass_1', mockTime, mockTime + 2592000)
 const enrollment = { id: 'en_1', status: 'pending', createdAt: mockTime, expiresAt: mockTime + 600, decisionReason: null } as const
 const approved = { ...enrollment, status: 'approved' } as const
-const pass = { id: 'pass_1', status: 'valid', issuedAt: mockTime, expiresAt: mockTime + 2592000, jwt: sampleJwt } as const
+const pass = { id: 'pass_1', status: 'valid', issuedAt: mockTime, expiresAt: mockTime + 2592000, authority: localApps.authority.title } as const
 const polls: RouteOutput<'polls'> = {
   id: 'round_1', demoEnabled: true,
   polls: [
@@ -88,7 +63,6 @@ const fixtures: { [K in RouteId]: RouteOutput<K> } = {
   completeVote: { status: 'accepted', reason: null },
   verificationResult: { status: 'accepted', reason: null },
   polls,
-  visitVote: { status: 'accepted' },
   startRun: { ...initialRun, checks: [], scenario: 'bulk_votes', count: 100, modes: { unprotected: metrics, protected: metrics } },
   runs: { items: [] },
   reset: { roundId: 'round_2' },
@@ -138,7 +112,6 @@ type MockState = {
   audit: StoredAudit[]
   round: RouteOutput<'polls'>
   runs: StoredRun[]
-  visitorSubmissions: Record<string, string>
   verifications: Record<string, StoredVerification>
   protectedVotedInRound: boolean
 }
@@ -168,7 +141,7 @@ function makeWalletState(scenario: MockScenario, now: number): RouteOutput<'wall
     status: 'valid' as const,
     issuedAt: now - 300,
     expiresAt: now + 30 * 86400,
-    jwt: makeMockPassJwt('pass_live_1', now - 300, now + 30 * 86400),
+    authority: localApps.authority.title,
   }
   switch (scenario) {
     case 'registered':
@@ -255,7 +228,6 @@ function createInitialState(scenario: MockScenario): MockState {
     audit: initialAudit,
     round: initialRound,
     runs: [],
-    visitorSubmissions: {},
     verifications: {},
     protectedVotedInRound: scenario === 'duplicate',
   }
@@ -589,28 +561,6 @@ export function createMockTransport(
       return Response.json(state.round)
     }
 
-    if (key === 'visitVote') {
-      if (!state.round.demoEnabled) return error('DEMO_DISABLED', 403, 'Demo voting is disabled.')
-      const unprotected = state.round.polls[0]
-      if (body.pollId !== unprotected.id) return error('POLL_CLOSED', 409, 'This voting round has closed.')
-      const opt = unprotected.options.find(o => o.id === body.optionId)
-      if (!opt) return error('OPTION_INVALID', 400, 'Option not found on this poll.')
-      const submissionId = String(body.submissionId ?? '')
-      if (state.visitorSubmissions[submissionId]) {
-        if (state.visitorSubmissions[submissionId] !== opt.id) {
-          return error('INVALID_INPUT', 400, 'Submission ID reused with another option.')
-        }
-        return Response.json({ status: 'accepted' }, { status: 200 })
-      }
-      state.visitorSubmissions[submissionId] = opt.id
-      opt.votes += 1
-      unprotected.attempted += 1
-      unprotected.accepted += 1
-      unprotected.sources.visitor += 1
-      writeState(app, state)
-      return Response.json({ status: 'accepted' }, { status: 201 })
-    }
-
     if (key === 'createVerification') {
       const protectedPoll = state.round.polls[1]
       if (body.pollId !== protectedPoll.id) return error('POLL_CLOSED', 409, 'This voting round has closed.')
@@ -821,7 +771,6 @@ export function createMockTransport(
         ],
       }
       state.runs = []
-      state.visitorSubmissions = {}
       state.verifications = {}
       state.protectedVotedInRound = false
       writeState(app, state)
