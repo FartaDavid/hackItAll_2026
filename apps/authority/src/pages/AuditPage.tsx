@@ -43,9 +43,6 @@ export function AuditPage() {
           <h1 className="text-2xl font-bold tracking-tight text-origin-text sm:text-3xl">
             Administrative audit log
           </h1>
-          <p className="mt-1 text-sm text-origin-muted">
-            Allowlisted administrative events using private opaque identifiers only. No PII, pass JWTs, or authenticator secrets are logged.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="audit-limit" className="text-xs font-medium text-origin-muted">

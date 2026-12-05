@@ -69,27 +69,6 @@ function roundView(db: Database, demoEnabled: boolean): RouteOutput<'polls'> {
 export function mountDemocracyRoutes(router: Router, tools: RouterTools) {
   tools.register(router, 'democracy', 'polls', (_input, ctx) => ({ body: roundView(ctx.db, ctx.config.demoEnabled) }))
 
-  tools.register(router, 'democracy', 'visitVote', (input, ctx) => {
-    if (!ctx.config.demoEnabled) throw new ApiError('DEMO_DISABLED', 'Demo voting is disabled.')
-    const { pollId, optionId, submissionId } = input.body
-    return ctx.db.transaction(() => {
-      requirePoll(ctx.db, pollId, 'unprotected')
-      requireOption(ctx.db, pollId, optionId)
-      const existing = ctx.db.prepare("SELECT option_id FROM unprotected_votes WHERE poll_id = ? AND session_id = ? AND submission_id = ? AND source = 'visitor'")
-        .get(pollId, ctx.session!.id, submissionId) as { option_id: string } | undefined
-      if (existing) {
-        if (existing.option_id !== optionId) throw new ApiError('INVALID_INPUT', 'That submission ID was already used for a different choice.')
-        return { status: 200, body: { status: 'accepted' as const } }
-      }
-      ctx.db.prepare(`
-        INSERT INTO unprotected_votes (id, poll_id, option_id, poll_mode, source, session_id, submission_id, created_at)
-        VALUES (?, ?, ?, 'unprotected', 'visitor', ?, ?, ?)
-      `).run(newId(), pollId, optionId, ctx.session!.id, submissionId, ctx.now())
-      countOutcome(ctx.db, pollId, 'ACCEPTED')
-      return { status: 201, body: { status: 'accepted' as const } }
-    }).immediate()
-  })
-
   tools.register(router, 'democracy', 'createVerification', (input, ctx) => {
     const { pollId, optionId } = input.body
     const requestId = newId()

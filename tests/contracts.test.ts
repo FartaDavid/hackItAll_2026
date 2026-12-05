@@ -27,7 +27,7 @@ describe('shared API', () => {
     })
     await Promise.all([
       client.request('createVerification', { body: { pollId: 'poll_protected', optionId: 'opt_no' } }),
-      client.request('visitVote', { body: { pollId: 'poll_open', optionId: 'opt_no', submissionId: 'sample_1' } }),
+      client.request('polls', {}),
     ])
     expect(count).toBe(1)
     await expect(client.logout()).resolves.toBeUndefined()
@@ -90,13 +90,6 @@ describe('shared API', () => {
   it('supports interactive Democracy voting, duplicate detection, and round reset in mock mode', async () => {
     const democracy = createApiClient('democracy', createMockTransport('pending'))
     const before = await democracy.request('polls', {})
-    const openBefore = before.polls[0].options[1].votes
-
-    await democracy.request('visitVote', {
-      body: { pollId: before.polls[0].id, optionId: before.polls[0].options[1].id, submissionId: 'sub_1' },
-    })
-    const afterOpen = await democracy.request('polls', {})
-    expect(afterOpen.polls[0].options[1].votes).toBe(openBefore + 1)
 
     const vr = await democracy.request('createVerification', {
       body: { pollId: before.polls[1].id, optionId: before.polls[1].options[0].id },

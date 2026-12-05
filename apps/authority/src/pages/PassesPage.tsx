@@ -63,9 +63,6 @@ export function PassesPage() {
           <h1 className="text-2xl font-bold tracking-tight text-origin-text sm:text-3xl">
             Issued Human Passes
           </h1>
-          <p className="mt-1 text-sm text-origin-muted">
-            Revocation immediately blocks new authorization grants and unredeemed codes. Revoking or expiring a pass does not let the participant enroll again.
-          </p>
         </div>
         <Button variant="secondary" size="sm" onClick={() => void passesPoll.refresh()}>
           <RefreshIcon size={14} />

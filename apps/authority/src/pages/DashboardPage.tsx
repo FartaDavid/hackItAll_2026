@@ -109,9 +109,6 @@ export function DashboardPage() {
           <h1 className="text-2xl font-bold tracking-tight text-origin-text sm:text-3xl">
             Physical enrollment desk
           </h1>
-          <p className="mt-1 text-sm text-origin-muted">
-            Verify participants in person and issue signed Ed25519 Human Passes.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           {(statsPoll.stale || queuePoll.stale) && (
@@ -157,7 +154,6 @@ export function DashboardPage() {
       {/* Verify participant intake */}
       <Card
         title="Verify a participant"
-        subtitle="Scan the participant's Wallet enrollment QR code with this device's camera, or paste/enter their 22-character code manually."
         accent="cyan"
         badge={
           <div className="flex flex-wrap items-center gap-2">
@@ -267,7 +263,6 @@ export function DashboardPage() {
       {/* Enrollment queue */}
       <Card
         title="Enrollment requests"
-        subtitle="Up to 50 most recent requests. Tokens, JWTs, and authenticator metadata are never displayed in this queue."
         badge={
           <div role="tablist" aria-label="Filter enrollment requests by status" className="flex flex-wrap gap-1.5">
             {(['pending', 'approved', 'rejected', 'expired'] as const).map(status => (

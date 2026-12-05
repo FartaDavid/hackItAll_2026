@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { localApps } from '@origin/shared'
 import type { AppName, RouteOutput } from '@origin/shared'
 import type { Router } from 'express'
 import { ApiError } from '../platform/errors.js'
@@ -132,7 +133,7 @@ export function mountAuthorityRoutes(app: AppName, router: Router, tools: Router
         return { body: {
           status: status === 'valid' ? 'approved' : status,
           enrollment: enrollment ? enrollmentView(enrollment, time) : null,
-          pass: { id: pass.id, status, issuedAt: pass.issued_at, expiresAt: pass.expires_at, jwt: pass.jwt },
+          pass: { id: pass.id, status, issuedAt: pass.issued_at, expiresAt: pass.expires_at, authority: localApps.authority.title },
         } }
       }
       const view = enrollment ? enrollmentView(enrollment, time) : null

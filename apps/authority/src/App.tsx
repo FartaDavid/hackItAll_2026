@@ -56,7 +56,6 @@ export function App() {
   return (
     <AppChrome
       appName="ORIGIN Authority"
-      appSubtitle="In-person enrollment verification and Human Pass issuance"
       accentLabel="Authority"
       principal={isAdmin ? session.principal : null}
       navItems={navItems}

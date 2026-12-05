@@ -139,15 +139,9 @@ export function HomePage({
     const supported = isMock || isWebAuthnSupported()
     return (
       <div className="mx-auto max-w-2xl space-y-6 py-4">
-        <div className="space-y-3">
-          <StatusBadge tone="info">Personal Passkey &amp; Credential Wallet</StatusBadge>
-          <h1 className="text-3xl font-bold tracking-tight text-origin-text sm:text-4xl">
-            Prove your human origin with a hardware-backed passkey
-          </h1>
-          <p className="text-base text-origin-muted">
-            Create a discoverable passkey on this device, complete a one-time in-person check at ORIGIN Authority, and receive a signed Human Pass to authorize protected actions.
-          </p>
-        </div>
+        <h1 className="text-3xl font-bold tracking-tight text-origin-text sm:text-4xl">
+          Prove your human origin
+        </h1>
 
         {!supported && (
           <AlertBanner tone="warning" title="Compatible passkey environment required">
@@ -166,7 +160,6 @@ export function HomePage({
         <div className="grid gap-4 sm:grid-cols-2">
           <Card
             title="New participant"
-            subtitle="Create a discoverable passkey and immediately generate your single-use enrollment QR code."
             accent="teal"
           >
             <Button
@@ -184,7 +177,6 @@ export function HomePage({
 
           <Card
             title="Returning participant"
-            subtitle="Already created a passkey on this device? Sign in to check enrollment status or inspect your Human Pass."
             accent="cyan"
           >
             <Button
@@ -200,23 +192,6 @@ export function HomePage({
             </Button>
           </Card>
         </div>
-
-        <Card title="How ORIGIN protects your privacy" subtitle="Designed around strict credential minimization">
-          <ol className="grid gap-3 text-sm text-origin-muted sm:grid-cols-3">
-            <li className="rounded-xl border border-origin-border bg-origin-surface p-3.5">
-              <p className="font-mono text-xs font-semibold text-origin-cyan">01 · PASSKEY</p>
-              <p className="mt-1 text-origin-text/90">Your private key stays inside your authenticator and never leaves your device.</p>
-            </li>
-            <li className="rounded-xl border border-origin-border bg-origin-surface p-3.5">
-              <p className="font-mono text-xs font-semibold text-origin-teal">02 · ENROLLMENT</p>
-              <p className="mt-1 text-origin-text/90">Authority confirms physical presence and signs a pseudonymous Human Pass.</p>
-            </li>
-            <li className="rounded-xl border border-origin-border bg-origin-surface p-3.5">
-              <p className="font-mono text-xs font-semibold text-origin-green">03 · CONSENT</p>
-              <p className="mt-1 text-origin-text/90">Voting sites receive a one-time opaque grant — never your pass or identity.</p>
-            </li>
-          </ol>
-        </Card>
       </div>
     )
   }
@@ -228,9 +203,6 @@ export function HomePage({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-origin-text sm:text-3xl">Your ORIGIN Wallet</h1>
-          <p className="mt-1 text-sm text-origin-muted">
-            Manage your enrollment code and inspect your signed Human Pass.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           {statusPoll.stale && <StatusBadge tone="pending">Reconnecting…</StatusBadge>}

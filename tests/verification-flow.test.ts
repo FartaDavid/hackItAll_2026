@@ -100,7 +100,8 @@ describe('enrollment without roster seats', () => {
 
     const status = (await wallet.get('/status').expect(200)).body
     expect(status).toMatchObject({ status: 'approved', pass: { id: decision.passId, status: 'valid' } })
-    expect(status.pass.jwt.split('.')).toHaveLength(3)
+    expect(status.pass.authority).toBe('ORIGIN Authority')
+    expect(status.pass).not.toHaveProperty('jwt')
     expect((await authority.get('/passes').expect(200)).body.items).toHaveLength(1)
     expect((await authority.get('/stats').expect(200)).body).toMatchObject({ pending: 0, approved: 1, validPasses: 1 })
   })

@@ -69,7 +69,7 @@ const errorMessages: Record<string, string> = {
   PASS_INVALID: 'Your Human Pass signature or binding could not be verified.',
   PASS_EXPIRED: 'Your ORIGIN Human Pass has expired. Contact the demo operator for assistance.',
   PASS_REVOKED: 'Your ORIGIN Human Pass has been revoked and can no longer authorize actions.',
-  DEMO_DISABLED: 'Demo controls and unprotected voting are disabled in this environment.',
+  DEMO_DISABLED: 'Demo controls are disabled in this environment.',
   NOT_FOUND: 'The requested record could not be found.',
   ENROLLMENT_TOKEN_INVALID: 'That enrollment code was not recognized. Check the code or scan a fresh QR.',
   CHALLENGE_USED: 'This authenticator challenge was already used. Start a fresh confirmation.',
@@ -125,21 +125,6 @@ export function describeRevocationReason(reason: string): string {
       return 'Demo session concluded'
     default:
       return reason
-  }
-}
-
-export function decodeJwtPreview(jwt: string): { header: Record<string, unknown>; payload: Record<string, unknown> } | null {
-  try {
-    const parts = jwt.split('.')
-    if (parts.length !== 3) return null
-    const decode = (segment: string) => {
-      const padded = segment.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(segment.length / 4) * 4, '=')
-      const bytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0))
-      return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
-    }
-    return { header: decode(parts[0]), payload: decode(parts[1]) }
-  } catch {
-    return null
   }
 }
 

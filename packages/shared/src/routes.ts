@@ -122,10 +122,6 @@ export const routes = {
   polls: {
     ...get(round), apps: ['democracy'], owner: 'D3', path: '/polls', access: 'public', errors: [],
   },
-  visitVote: {
-    ...post(z.strictObject({ pollId: idSchema, optionId: idSchema, submissionId: idSchema }), z.strictObject({ status: z.literal('accepted') }), [201, 200]),
-    apps: ['democracy'], owner: 'D3', path: '/votes/unprotected', access: 'session', errors: ['POLL_CLOSED', 'NOT_FOUND', 'OPTION_INVALID', 'DEMO_DISABLED', 'INVALID_INPUT'],
-  },
   startRun: {
     ...post(z.discriminatedUnion('scenario', [
       z.strictObject({ scenario: z.literal('bulk_votes'), count: runCount, optionKey }),
