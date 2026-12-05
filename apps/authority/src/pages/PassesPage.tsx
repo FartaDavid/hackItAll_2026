@@ -64,7 +64,7 @@ export function PassesPage() {
             Issued Human Passes
           </h1>
           <p className="mt-1 text-sm text-origin-muted">
-            Revocation immediately blocks new authorization grants and unredeemed codes. Revoking or expiring a pass does not free its roster seat.
+            Revocation immediately blocks new authorization grants and unredeemed codes. Revoking or expiring a pass does not let the participant enroll again.
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={() => void passesPoll.refresh()}>
@@ -82,7 +82,7 @@ export function PassesPage() {
       {actionError ? <ErrorDisplay error={actionError} title="Revocation failed" /> : null}
 
       <Card
-        title="Active roster passes"
+        title="Active Human Passes"
         subtitle={`${allPasses.length} issued pass${allPasses.length === 1 ? '' : 'es'} in this demo environment.`}
         accent="teal"
         badge={
@@ -124,7 +124,7 @@ export function PassesPage() {
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-origin-border text-xs uppercase tracking-wider text-origin-muted">
-                  <th className="py-2.5 pr-4 font-semibold">Roster seat</th>
+                  <th className="py-2.5 pr-4 font-semibold">Participant</th>
                   <th className="px-4 py-2.5 font-semibold">Pass ID</th>
                   <th className="px-4 py-2.5 font-semibold">Status</th>
                   <th className="px-4 py-2.5 font-semibold">Expires</th>

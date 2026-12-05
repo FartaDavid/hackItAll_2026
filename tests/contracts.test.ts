@@ -69,6 +69,14 @@ describe('shared API', () => {
     const passes = await authority.request('passes', {})
     expect(passes.items.some(p => p.id === approved.passId && p.seatCode === 'JURY-03' && p.status === 'valid')).toBe(true)
 
+    // No seat is needed: the mock assigns one, like the live server.
+    const second = await authority.request('resolveEnrollment', { body: { token: 'B'.repeat(21) + 'A' } })
+    const seatless = await authority.request('decideEnrollment', {
+      params: { enrollmentId: second.id },
+      body: { token: 'B'.repeat(21) + 'A', decision: 'approve', presenceConfirmed: true },
+    })
+    expect(seatless.passId).toBeTruthy()
+
     const revoked = await authority.request('revokePass', {
       params: { passId: approved.passId! },
       body: { reason: 'holder_request' },

@@ -8,14 +8,14 @@ import { checkCsrf, createSessions, requireAccess } from './sessions.js'
 import type { Session } from './sessions.js'
 
 export type Services = { config: Config; issuer: IssuerKeys; db: Database; now: Clock }
-type Context = Services & {
+export type Context = Services & {
   app: AppName
   session: Session | undefined
   sessions: ReturnType<typeof createSessions>
   req: Request
   res: Response
 }
-type Handler<K extends RouteId> = (
+export type Handler<K extends RouteId> = (
   input: RouteArguments<K>,
   ctx: Context,
 ) => { body: RouteOutput<K>; status?: number } | Promise<{ body: RouteOutput<K>; status?: number }>

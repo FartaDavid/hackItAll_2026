@@ -38,7 +38,6 @@ export function DashboardPage() {
     decision: 'approve' | 'reject'
     enrollmentId: string
     passId: string | null
-    seatCode?: string
   } | null>(null)
   const codeInputRef = useRef<HTMLInputElement>(null)
 
@@ -54,15 +53,9 @@ export function DashboardPage() {
     errorBackoffMs: 5000,
   })
 
-  const rosterPoll = usePolling({
-    fetcher: () => api.request('roster', {}),
-    intervalMs: 10000,
-    errorBackoffMs: 10000,
-  })
-
   const refreshAll = useCallback(async () => {
-    await Promise.all([statsPoll.refresh(), queuePoll.refresh(), rosterPoll.refresh()])
-  }, [queuePoll, rosterPoll, statsPoll])
+    await Promise.all([statsPoll.refresh(), queuePoll.refresh()])
+  }, [queuePoll, statsPoll])
 
   const resolveRawCode = useCallback(async (raw: string) => {
     setResolveError(null)
@@ -77,13 +70,12 @@ export function DashboardPage() {
       const enrollment = await api.request('resolveEnrollment', { body: { token: clean } })
       setResolved({ enrollment, token: clean })
       setIntakeMode('none')
-      void rosterPoll.refresh()
     } catch (err) {
       setResolveError(err)
     } finally {
       setResolving(false)
     }
-  }, [rosterPoll])
+  }, [])
 
   function handleManualSubmit(event: FormEvent) {
     event.preventDefault()
@@ -118,7 +110,7 @@ export function DashboardPage() {
             Physical enrollment desk
           </h1>
           <p className="mt-1 text-sm text-origin-muted">
-            Verify participants in person, assign an unused demo roster seat, and issue signed Ed25519 Human Passes.
+            Verify participants in person and issue signed Ed25519 Human Passes.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -151,8 +143,7 @@ export function DashboardPage() {
         >
           {decisionBanner.decision === 'approve' ? (
             <p>
-              Enrollment <code className="font-mono">{decisionBanner.enrollmentId}</code> approved for seat{' '}
-              <strong className="font-mono text-origin-green">{decisionBanner.seatCode}</strong>. Pass{' '}
+              Enrollment <code className="font-mono">{decisionBanner.enrollmentId}</code> approved. Pass{' '}
               <code className="font-mono">{decisionBanner.passId}</code> is now visible in the participant&apos;s Wallet.
             </p>
           ) : (
@@ -251,8 +242,6 @@ export function DashboardPage() {
             <EnrollmentDecisionPanel
               enrollment={resolved.enrollment}
               token={resolved.token}
-              roster={rosterPoll.data?.items ?? []}
-              rosterLoading={rosterPoll.loading}
               onCompleted={outcome => {
                 setDecisionBanner(outcome)
                 setResolved(null)

@@ -494,13 +494,19 @@ export function createMockTransport(
       if (target.status !== 'pending') return error('ENROLLMENT_CLOSED', 409, 'Enrollment request already decided.')
 
       if (body.decision === 'approve') {
-        const seatCode = String(body.seatCode ?? '').trim().toUpperCase()
-        const seat = state.roster.find(r => r.seatCode === seatCode)
-        if (!seat) return error('NOT_FOUND', 404, 'Roster seat not found.')
-        if (seat.issued) {
-          return error('DUPLICATE_ENROLLMENT', 409, 'That roster seat already has an issued Human Pass.')
+        // A seat is optional. Without one the mock records a fresh seat, like the live server.
+        let seatCode = String(body.seatCode ?? '').trim().toUpperCase()
+        if (seatCode) {
+          const seat = state.roster.find(r => r.seatCode === seatCode)
+          if (!seat) return error('NOT_FOUND', 404, 'Roster seat not found.')
+          if (seat.issued) {
+            return error('DUPLICATE_ENROLLMENT', 409, 'That roster seat already has an issued Human Pass.')
+          }
+          seat.issued = true
+        } else {
+          seatCode = `P-${String(++state.seq).padStart(8, '0')}`
+          state.roster.push({ seatCode, label: 'Verified participant', issued: true })
         }
-        seat.issued = true
         target.status = 'approved'
         target.decisionReason = null
         const newPassId = `pass_${++state.seq}`

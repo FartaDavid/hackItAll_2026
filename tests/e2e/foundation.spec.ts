@@ -18,14 +18,13 @@ test(`authority runs in ${mock ? 'mock' : 'live'} mode`, async ({ page, context 
     await page.getByLabel('Enrollment QR payload or manual code').fill(`ORIGIN-ENROLL-1:${'A'.repeat(22)}`)
     await page.getByRole('button', { name: 'Resolve code' }).click()
     await expect(page.getByRole('heading', { name: 'Enrollment decision' })).toBeVisible()
-    await page.getByLabel('Assign preassigned demo roster seat').selectOption('JURY-03')
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: /Approve & issue Human Pass/ }).click()
     await expect(page.getByText('Human Pass issued')).toBeVisible()
 
     await page.getByRole('link', { name: 'Passes' }).click()
     await expect(page.getByRole('heading', { name: 'Issued Human Passes' })).toBeVisible()
-    await expect(page.getByText('JURY-03')).toBeVisible()
+    await expect(page.getByText(/^P-\d{8}$/)).toBeVisible()
 
     await page.getByRole('link', { name: 'Audit' }).click()
     await expect(page.getByRole('heading', { name: 'Administrative audit log' })).toBeVisible()

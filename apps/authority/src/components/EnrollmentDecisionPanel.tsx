@@ -15,26 +15,20 @@ import {
 import { api } from '../api.js'
 
 type Enrollment = RouteOutput<'resolveEnrollment'>
-type RosterItem = RouteOutput<'roster'>['items'][number]
 
 export function EnrollmentDecisionPanel({
   enrollment,
   token,
-  roster,
-  rosterLoading,
   onCompleted,
   onEnterFreshCode,
   onCancel,
 }: {
   enrollment: Enrollment
   token: string
-  roster: RosterItem[]
-  rosterLoading: boolean
-  onCompleted: (outcome: { decision: 'approve' | 'reject'; enrollmentId: string; passId: string | null; seatCode?: string }) => void
+  onCompleted: (outcome: { decision: 'approve' | 'reject'; enrollmentId: string; passId: string | null }) => void
   onEnterFreshCode: () => void
   onCancel: () => void
 }) {
-  const [selectedSeat, setSelectedSeat] = useState('')
   const [presenceConfirmed, setPresenceConfirmed] = useState(false)
   const [rejectMode, setRejectMode] = useState(false)
   const [rejectReason, setRejectReason] = useState<'not_present' | 'not_on_roster' | 'other'>('not_present')
@@ -47,12 +41,10 @@ export function EnrollmentDecisionPanel({
       error.code === 'ENROLLMENT_CLOSED' ||
       error.code === 'ENROLLMENT_TOKEN_INVALID')
 
-  const isDuplicateSeat = error instanceof OriginApiError && error.code === 'DUPLICATE_ENROLLMENT'
-
-  const availableSeats = roster.filter(seat => !seat.issued)
+  const isDuplicateParticipant = error instanceof OriginApiError && error.code === 'DUPLICATE_ENROLLMENT'
 
   async function handleApprove() {
-    if (!selectedSeat || !presenceConfirmed) return
+    if (!presenceConfirmed) return
     setError(null)
     setSubmitting(true)
     try {
@@ -61,7 +53,6 @@ export function EnrollmentDecisionPanel({
         body: {
           token,
           decision: 'approve',
-          seatCode: selectedSeat,
           presenceConfirmed: true,
         },
       })
@@ -69,7 +60,6 @@ export function EnrollmentDecisionPanel({
         decision: 'approve',
         enrollmentId: response.enrollment.id,
         passId: response.passId,
-        seatCode: selectedSeat,
       })
     } catch (err) {
       setError(err)
@@ -127,9 +117,9 @@ export function EnrollmentDecisionPanel({
               Enter a fresh code
             </Button>
           )}
-          {isDuplicateSeat && (
+          {isDuplicateParticipant && (
             <AlertBanner tone="warning" title="Enrollment remains pending">
-              Select a different unused roster seat, or reject this enrollment deliberately if the participant already holds a Human Pass.
+              This participant already holds a Human Pass. Reject this enrollment deliberately to close it.
             </AlertBanner>
           )}
         </div>
@@ -137,29 +127,6 @@ export function EnrollmentDecisionPanel({
 
       {!rejectMode ? (
         <div className="mt-5 space-y-5">
-          <div>
-            <label htmlFor="authority-roster-seat" className="block text-sm font-medium text-origin-text">
-              Assign preassigned demo roster seat
-            </label>
-            <p className="mt-0.5 text-xs text-origin-muted">
-              Each roster seat can be issued at most one Human Pass. {availableSeats.length} of {roster.length} seats available.
-            </p>
-            <select
-              id="authority-roster-seat"
-              value={selectedSeat}
-              disabled={rosterLoading || submitting}
-              onChange={event => setSelectedSeat(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-origin-border-strong bg-origin-panel px-3.5 py-2.5 text-sm text-origin-text focus:border-origin-cyan"
-            >
-              <option value="">{rosterLoading ? 'Loading roster…' : 'Select a participant roster seat…'}</option>
-              {roster.map(seat => (
-                <option key={seat.seatCode} value={seat.seatCode} disabled={seat.issued}>
-                  {seat.seatCode} — {seat.label}{seat.issued ? ' (already issued)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-origin-border bg-origin-panel/70 p-3.5 hover:border-origin-cyan/50">
             <input
               type="checkbox"
@@ -169,7 +136,7 @@ export function EnrollmentDecisionPanel({
               className="mt-0.5 h-4 w-4 rounded accent-origin-teal"
             />
             <span className="text-sm text-origin-text">
-              <strong className="font-semibold">Confirm physical presence.</strong> I have verified in person that this biological participant matches the assigned roster seat.
+              <strong className="font-semibold">Confirm physical presence.</strong> I have verified in person that this biological participant is present and is the person who showed this code.
             </span>
           </label>
 
@@ -177,7 +144,7 @@ export function EnrollmentDecisionPanel({
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant="teal"
-                disabled={!selectedSeat || !presenceConfirmed}
+                disabled={!presenceConfirmed}
                 loading={submitting}
                 onClick={handleApprove}
               >
@@ -201,7 +168,7 @@ export function EnrollmentDecisionPanel({
             <div className="mt-2.5 space-y-2">
               {[
                 { value: 'not_present', label: 'Participant not physically present' },
-                { value: 'not_on_roster', label: 'Not matched on the authorized demo roster' },
+                { value: 'not_on_roster', label: 'Could not be matched to an authorized participant' },
                 { value: 'other', label: 'Other verification issue' },
               ].map(option => (
                 <label

@@ -86,7 +86,8 @@ export const walletStatus = z.strictObject({
 })
 export const rosterSeat = z.strictObject({ seatCode, label: z.string(), issued: z.boolean() })
 export const enrollmentDecision = z.discriminatedUnion('decision', [
-  z.strictObject({ token: enrollmentToken, decision: z.literal('approve'), seatCode, presenceConfirmed: z.literal(true) }),
+  // The verifier confirms presence in person. A seat is optional; without one the server assigns a fresh seat.
+  z.strictObject({ token: enrollmentToken, decision: z.literal('approve'), seatCode: seatCode.optional(), presenceConfirmed: z.literal(true) }),
   z.strictObject({ token: enrollmentToken, decision: z.literal('reject'), reason: decisionReason }),
 ])
 export const optionKey = z.enum(['yes', 'no', 'abstain'])

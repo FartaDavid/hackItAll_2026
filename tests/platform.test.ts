@@ -111,12 +111,12 @@ describe('live platform', () => {
     await logout('wallet', fresh.cookie, fresh.csrf).expect(401)
   })
 
-  it('returns JSON for oversized bodies, invalid input, and unimplemented routes', async () => {
+  it('returns JSON for oversized bodies, invalid input, and unknown routes', async () => {
     const wallet = await open('wallet')
     const headers = { 'X-Origin-App': 'wallet', Origin: localOrigin('wallet'), Cookie: wallet.cookie, 'X-CSRF-Token': wallet.csrf }
     await api.post('/api/v1/wallet/session/logout').set(headers).send({ extra: true }).expect(400)
     await api.post('/api/v1/wallet/session/logout').set(headers).send({ extra: 'A'.repeat(64 * 1024) }).expect(400)
-    await api.get('/api/v1/wallet/status').set(headers).expect(404).expect(res => {
+    await api.get('/api/v1/wallet/not-a-route').set(headers).expect(404).expect(res => {
       expect(res.body.error).toMatchObject({ code: 'NOT_FOUND', requestId: expect.any(String) })
     })
   })
