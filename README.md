@@ -10,7 +10,7 @@ In 2080, artificial intelligence can imitate speech, reasoning, creativity, and 
 | **ORIGIN Wallet** | A participant registers a passkey, presents an enrollment QR, views their signed Human Pass, and approves individual verification requests. |
 | **ORIGIN Democracy** | A public voting dashboard compares an intentionally unprotected demo poll with an ORIGIN-protected poll using measured synthetic workload and verification results. |
 
-**Repository status.** The starting repository contained only a welcome README. This document is the implementation contract. All services, commands, routes, and results below describe the planned prototype.
+**Repository status.** The shared workspace provides three app shells, live browser sessions, the initial SQLite schema, and typed API fixtures. Each feature owner can start their website independently using the steps in [AGENTS.md](AGENTS.md). The sections below specify the full prototype.
 
 ## Contents
 
@@ -100,7 +100,7 @@ Each app serves its own SPA routes and proxies only its own API prefix. Express 
 
 Local rehearsal uses desktop Chromium and the named loopback hosts above. Bind Vite and Express to loopback, use strict Vite ports, and explicitly configure the app hostnames. Wallet's local RP ID is `wallet.localhost`, with exact expected origin `http://wallet.localhost:5174`. For HTTPS use the actual Wallet hostname as RP ID and its exact HTTPS origin, with no path or trailing slash. Check `window.isSecureContext` and test a real passkey on the selected browser before the presentation. Passkeys registered for one RP ID need separate enrollment when switching to another. Chromium treats `.localhost` names as potentially trustworthy. Ordinary LAN HTTP does not qualify for mobile WebAuthn. [Chromium WebAuthn origins](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/webauth/origins.md)
 
-**Commands to implement at the workspace root.** Use Node 24 LTS and npm. Commit one lockfile and use `npm ci` after the initial dependency resolution. `npm run dev` starts the three Vite servers plus Express. Individual scripts `dev:authority`, `dev:wallet`, `dev:democracy`, and `dev:server` support parallel work.
+**Workspace commands.** Use Node 24 LTS (24.12 or newer) and npm. Commit one lockfile and use `npm ci` after the initial dependency resolution. `npm run dev` starts the three Vite servers plus Express. Individual scripts `dev:authority`, `dev:wallet`, `dev:democracy`, and `dev:server` support parallel work.
 
 ```bash
 npm ci

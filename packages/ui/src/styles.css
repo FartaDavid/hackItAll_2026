@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-origin-bg: #08111f;
+  --color-origin-panel: #122133;
+  --color-origin-border: #294254;
+  --color-origin-text: #edf6ff;
+  --color-origin-muted: #a8bbce;
+  --color-origin-cyan: #56ddf2;
+  --color-origin-teal: #42e8c4;
+  --color-origin-pink: #ff73ae;
+  --color-origin-amber: #ffd279;
+  --color-origin-green: #79e5a5;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    color: var(--color-origin-text);
+    background-color: var(--color-origin-bg);
+  }
+
+  body {
+    min-height: 100vh;
+    background-image:
+      linear-gradient(to right, #56ddf20a 1px, transparent 1px),
+      linear-gradient(to bottom, #56ddf20a 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}
