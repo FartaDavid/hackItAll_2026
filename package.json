@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "dev:mock": "node scripts/dev-mock.mjs",
     "dev:authority": "npm run dev -w @origin/authority",
     "dev:wallet": "npm run dev -w @origin/wallet",
     "dev:democracy": "npm run dev -w @origin/democracy",

@@ -8,12 +8,16 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@origin/shared": "*",
     "@origin/api-client": "*",
+    "@origin/shared": "*",
     "@origin/ui": "*",
+    "@simplewebauthn/browser": "14.0.0",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router": "^7.0.0",
-    "@simplewebauthn/browser": "14.0.0"
+    "react-router": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
   }
 }
