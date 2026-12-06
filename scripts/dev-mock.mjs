@@ -7,28 +7,24 @@ const vite = resolve(dirname(require.resolve('vite/package.json')), 'bin/vite.js
 
 console.log(`
 ======================================================================
-  ORIGIN 2080 — All 3 Websites (Interactive Mock Preview Mode)
+  ORIGIN 2080 — Both Websites (Interactive Mock Preview Mode)
 ======================================================================
 
-  1. ORIGIN Authority : http://authority.localhost:5173
-     - Sign in with: demo-admin / origin-demo-2080 (any 12+ chars)
-     - Scan QR or paste code, approve/reject seats, revoke passes, audit
+  1. ORIGIN Wallet    : http://wallet.localhost:5174
+     - Create a wallet (the mock skips the real fingerprint prompt)
+     - Each site keeps its own mock state, so use live mode to vote end to end
 
-  2. ORIGIN Wallet    : http://wallet.localhost:5174
-     - Create passkey (generates live QR) or Sign in (valid Human Pass)
-     - Use the top preview bar to inspect Pending / Approved / Rejected / Expired / Revoked
-
-  3. ORIGIN Democracy : http://democracy.localhost:5175
-     - Vote in Unprotected or ORIGIN-Protected mode (redirects to Wallet!)
+  2. ORIGIN Democracy : http://democracy.localhost:5175
+     - Vote with ORIGIN Wallet (redirects to Wallet!)
      - Operator console (/operator): demo-operator / origin-demo-2080
      - Run 100 / 1,000 / 10,000 synthetic attacks, credential checks & reset
 
-  Press Ctrl+C to stop all three servers.
+  Press Ctrl+C to stop both servers.
 ======================================================================
 `)
 
 const env = { ...process.env, VITE_API_MODE: 'mock' }
-const children = ['authority', 'wallet', 'democracy'].map(app =>
+const children = ['wallet', 'democracy'].map(app =>
   spawn(process.execPath, [vite], {
     cwd: resolve('apps', app),
     env,

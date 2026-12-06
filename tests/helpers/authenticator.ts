@@ -2,11 +2,14 @@ import { createHash, createSign, generateKeyPairSync, randomBytes } from 'node:c
 import { isoCBOR } from '@simplewebauthn/server/helpers'
 
 // A software passkey that produces real WebAuthn registration and assertion messages for tests.
+// `userVerified: false` models an authenticator that only proves presence (a tap) and skips the biometric or PIN check.
+// `synced: true` models a passkey that the platform backs up to the user's other devices.
 export class SoftwareAuthenticator {
   private readonly keys = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   private readonly credentialId = randomBytes(32)
   private counter = 0
   userHandle = ''
+  private holds = false
 
   constructor(private readonly rpId: string, private readonly origin: string) {}
 
@@ -18,7 +21,16 @@ export class SoftwareAuthenticator {
 
   private rpHash() { return createHash('sha256').update(this.rpId).digest() }
 
-  register(options: { challenge: string; user: { id: string } }) {
+  // A real authenticator refuses to create a passkey when it already holds one of `excludeCredentials`, and the
+  // browser reports InvalidStateError. `ignoreExclusions` models a script that skips the browser and calls the API.
+  register(
+    options: { challenge: string; user: { id: string }; excludeCredentials?: { id: string }[] },
+    { userVerified = true, synced = false, ignoreExclusions = false, aaguid = '00000000-0000-0000-0000-000000000000' } = {},
+  ) {
+    if (!ignoreExclusions && this.holds && options.excludeCredentials?.some(entry => entry.id === this.id)) {
+      throw Object.assign(new Error('The user attempted to register an authenticator that contains one of the credentials already registered with the relying party.'), { name: 'InvalidStateError' })
+    }
+    this.holds = true
     this.userHandle = options.user.id
     const jwk = this.keys.publicKey.export({ format: 'jwk' })
     const cose = isoCBOR.encode(new Map<number, number | Uint8Array>([
@@ -27,7 +39,7 @@ export class SoftwareAuthenticator {
     const counter = Buffer.alloc(4)
     const idLength = Buffer.alloc(2)
     idLength.writeUInt16BE(this.credentialId.length)
-    const authData = Buffer.concat([this.rpHash(), Buffer.from([0x45]), counter, Buffer.alloc(16), idLength, this.credentialId, Buffer.from(cose)])
+    const authData = Buffer.concat([this.rpHash(), Buffer.from([0x01 | 0x40 | (userVerified ? 0x04 : 0) | (synced ? 0x08 | 0x10 : 0)]), counter, Buffer.from(aaguid.replaceAll('-', ''), 'hex'), idLength, this.credentialId, Buffer.from(cose)])
     const attestationObject = isoCBOR.encode(new Map<string, string | Map<string, never> | Uint8Array>([['fmt', 'none'], ['attStmt', new Map<string, never>()], ['authData', authData]]))
     return {
       id: this.id, rawId: this.id, type: 'public-key' as const, clientExtensionResults: {},
@@ -38,7 +50,8 @@ export class SoftwareAuthenticator {
     }
   }
 
-  authenticate(options: { challenge: string }, flags = 0x05) {
+  authenticate(options: { challenge: string }, { userVerified = true } = {}) {
+    const flags = 0x01 | (userVerified ? 0x04 : 0)
     const clientDataJSON = this.clientData('webauthn.get', options.challenge)
     const counter = Buffer.alloc(4)
     counter.writeUInt32BE(++this.counter)

@@ -1,241 +1,115 @@
-import { localApps, localOrigin, routes } from '@origin/shared'
+import { localOrigin, routes } from '@origin/shared'
 import type { AppName, ErrorCode, RouteId, RouteOutput, SessionView } from '@origin/shared'
 import type { Transport } from './index.js'
+
+// Development fixtures that follow the live contract. Each site keeps its own state in its tab, so a flow that crosses
+// sites (a vote, a device joining) is a preview of each screen, not an end-to-end run. Use live mode for that.
 
 const csrfToken = 'A'.repeat(43)
 const sharedMockState = 'B'.repeat(42) + 'A'
 const sharedMockCode = 'C'.repeat(42) + 'A'
+const linkCode = 'A'.repeat(22)
 const challengeOptions = { challenge: csrfToken, rpId: 'wallet.localhost', timeout: 120000, userVerification: 'required' } as const
+const creation: RouteOutput<'registerOptions'>['optionsJSON'] = {
+  challenge: csrfToken, rp: { id: 'wallet.localhost', name: 'ORIGIN Wallet' },
+  user: { id: csrfToken, name: 'origin-guest', displayName: 'ORIGIN participant' },
+  pubKeyCredParams: [{ type: 'public-key', alg: -7 }], timeout: 120000, attestation: 'none',
+  authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+}
+// The addresses the build was given, so mock redirects work on any port, like the live ones do.
+const origin = (app: AppName) => {
+  const configured = app === 'wallet' ? import.meta.env?.VITE_WALLET_ORIGIN : import.meta.env?.VITE_DEMOCRACY_ORIGIN
+  return typeof configured === 'string' && configured ? configured : localOrigin(app)
+}
 const question = 'Should autonomous artificial intelligence systems have the same voting rights as biological humans?'
 const mockTime = 1796486400
+const callback = `${origin('democracy')}/verify/callback`
 
-const enrollment = { id: 'en_1', status: 'pending', createdAt: mockTime, expiresAt: mockTime + 600, decisionReason: null } as const
-const approved = { ...enrollment, status: 'approved' } as const
-const pass = { id: 'pass_1', status: 'valid', issuedAt: mockTime, expiresAt: mockTime + 2592000, authority: localApps.authority.title } as const
-const polls: RouteOutput<'polls'> = {
-  id: 'round_1', demoEnabled: true,
-  polls: [
-    { id: 'poll_open', mode: 'unprotected', question, options: [
-      { id: 'opt_yes', key: 'yes', label: 'Yes', votes: 10 },
-      { id: 'opt_no', key: 'no', label: 'No', votes: 1 },
-      { id: 'opt_abstain', key: 'abstain', label: 'Abstain', votes: 0 },
-    ], attempted: 11, accepted: 11, rejected: 0, sources: { visitor: 1, synthetic: 10, verified: 0 } },
-    { id: 'poll_protected', mode: 'protected', question, options: [
-      { id: 'opt_yes', key: 'yes', label: 'Yes', votes: 0 },
-      { id: 'opt_no', key: 'no', label: 'No', votes: 1 },
-      { id: 'opt_abstain', key: 'abstain', label: 'Abstain', votes: 0 },
-    ], attempted: 1, accepted: 1, rejected: 0, sources: { visitor: 0, synthetic: 0, verified: 1 } },
-  ],
+type Poll = RouteOutput<'polls'>['polls'][number]
+const options = (prefix: string, votes: [number, number, number]) => (['yes', 'no', 'abstain'] as const)
+  .map((key, index) => ({ id: `${prefix}_${key}`, key, label: key[0].toUpperCase() + key.slice(1), votes: votes[index] }))
+const poll = (id: string, mode: Poll['mode'], votes: [number, number, number]): Poll => {
+  const total = votes.reduce((sum, count) => sum + count, 0)
+  return {
+    id, mode, question, voted: false, options: options(id, votes), attempted: total, accepted: total, rejected: 0,
+    sources: { visitor: 0, synthetic: 0, wallet: mode === 'protected' ? total : 0 },
+  }
 }
-const callback = `${localOrigin('democracy')}/verify/callback`
-const metrics = { attempted: 0, accepted: 0, rejected: 0, rejectionReasons: {} }
-const initialRun = { id: 'run_1', status: 'queued', durationMs: null, checks: [] } as const
+const round = (id: string, votes: [number, number, number]): RouteOutput<'polls'> =>
+  ({ id, demoEnabled: true, polls: [poll(`${id}_open`, 'unprotected', [0, 0, 0]), poll(`${id}_protected`, 'protected', votes)] as RouteOutput<'polls'>['polls'] })
+
+type Wallet = RouteOutput<'walletProfile'>
+const newWallet = (time: number, label = 'Mac · Chrome'): Wallet => ({
+  createdAt: time, devices: 1, link: null,
+  passkeys: [{ createdAt: time, provider: 'Apple Passwords', synced: true, usedOn: [{ label, lastSeenAt: time }] }],
+})
 
 const fixtures: { [K in RouteId]: RouteOutput<K> } = {
   session: { principal: 'anonymous', csrfToken },
   logout: undefined,
   adminLogin: { principal: 'admin', csrfToken },
-  registerOptions: {
-    challengeId: 'ch_1', optionsJSON: {
-      challenge: csrfToken, rp: { id: 'wallet.localhost', name: 'ORIGIN Wallet' },
-      user: { id: csrfToken, name: 'origin-guest', displayName: 'ORIGIN participant' },
-      pubKeyCredParams: [{ type: 'public-key', alg: -7 }], timeout: 120000, attestation: 'none',
-      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
-    },
-  },
+  registerOptions: { challengeId: 'ch_1', optionsJSON: creation },
   registerVerify: { principal: 'wallet', csrfToken },
   loginOptions: { challengeId: 'ch_2', optionsJSON: challengeOptions },
   loginVerify: { principal: 'wallet', csrfToken },
-  createEnrollment: { enrollment, token: 'A'.repeat(22) },
-  walletStatus: { status: 'pending', enrollment, pass: null },
-  enrollments: { items: [enrollment] },
-  resolveEnrollment: enrollment,
-  decideEnrollment: { enrollment: approved, passId: pass.id },
-  roster: { items: [{ seatCode: 'JURY-01', label: 'Jury seat 01', issued: false }] },
-  passes: { items: [{ id: pass.id, seatCode: 'JURY-01', status: pass.status, expiresAt: pass.expiresAt }] },
-  revokePass: { id: pass.id, status: 'revoked' },
-  createVerification: { requestId: 'vr_1', state: sharedMockState, redirectUrl: `${localOrigin('wallet')}/verify#request=vr_1` },
-  verificationRequest: { requestId: 'vr_1', site: 'ORIGIN Democracy', siteOrigin: localOrigin('democracy'),
-    question, optionLabel: 'Yes', expiresAt: mockTime + 180 },
+  walletProfile: newWallet(mockTime),
+  linkOptions: { challengeId: 'ch_4', optionsJSON: { ...challengeOptions, allowCredentials: [{ id: 'AQ', type: 'public-key' }] } },
+  linkCreate: { url: `${origin('wallet')}/link#code=${linkCode}`, expiresAt: mockTime + 300 },
+  linkCancel: undefined,
+  linkPreview: { createdAt: mockTime, devices: ['Mac · Chrome'], expiresAt: mockTime + 300 },
+  joinOptions: { challengeId: 'ch_5', optionsJSON: creation },
+  joinVerify: { principal: 'wallet', csrfToken },
+  joinExistingOptions: { challengeId: 'ch_6', optionsJSON: { ...challengeOptions, allowCredentials: [{ id: 'AQ', type: 'public-key' }] } },
+  joinWithExisting: { principal: 'wallet', csrfToken },
+  createVerification: { requestId: 'vr_1', state: sharedMockState, redirectUrl: `${origin('wallet')}/verify#request=vr_1` },
+  verificationRequest: {
+    requestId: 'vr_1', site: 'ORIGIN Democracy', siteOrigin: origin('democracy'),
+    question, optionLabel: 'Yes', expiresAt: mockTime + 180, previousChoice: null,
+  },
   declineVerification: { redirectUrl: `${callback}#state=${sharedMockState}&outcome=declined` },
   verificationOptions: { challengeId: 'ch_3', optionsJSON: { ...challengeOptions, allowCredentials: [{ id: 'AQ', type: 'public-key' }] } },
   authorizeVerification: { redirectUrl: `${callback}#code=${sharedMockCode}&state=${sharedMockState}` },
   completeVote: { status: 'accepted', reason: null },
   verificationResult: { status: 'accepted', reason: null },
-  polls,
-  startRun: { ...initialRun, checks: [], scenario: 'bulk_votes', count: 100, modes: { unprotected: metrics, protected: metrics } },
-  runs: { items: [] },
+  polls: round('round_1', [0, 1, 0]),
   reset: { roundId: 'round_2' },
-  stats: { pending: 1, approved: 0, rejected: 0, expired: 0, validPasses: 0, revokedPasses: 0 },
-  audit: { items: [] },
 }
 
-export const walletFixtures = {
-  pending: fixtures.walletStatus,
-  approved: { status: 'approved', enrollment: approved, pass },
-  rejected: { status: 'rejected', enrollment: { ...enrollment, status: 'rejected', decisionReason: 'not_present' }, pass: null },
-  expired: { status: 'expired', enrollment: { ...enrollment, status: 'expired' }, pass: null },
-  revoked: { status: 'revoked', enrollment: approved, pass: { ...pass, status: 'revoked' } },
-} satisfies Record<string, RouteOutput<'walletStatus'>>
-
-export type MockScenario = keyof typeof walletFixtures | 'registered' | 'duplicate'
+export type MockScenario = 'default' | 'duplicate'
 
 export function validateMockFixtures() {
   for (const key of Object.keys(fixtures) as RouteId[]) routes[key].output.parse(fixtures[key])
-  for (const status of Object.values(walletFixtures)) routes.walletStatus.output.parse(status)
 }
 
-type StoredEnrollment = RouteOutput<'resolveEnrollment'> & { token?: string }
-type StoredPass = RouteOutput<'passes'>['items'][number]
-type StoredRoster = RouteOutput<'roster'>['items'][number]
-type StoredAudit = RouteOutput<'audit'>['items'][number]
-type StoredRun = RouteOutput<'startRun'> & { _completesAt?: number; _applied?: boolean; _optionKey?: 'yes' | 'no' | 'abstain' }
 type StoredVerification = {
   requestId: string
-  pollId: string
   optionId: string
-  optionKey: 'yes' | 'no' | 'abstain'
   optionLabel: string
-  state: string
   status: RouteOutput<'verificationResult'>['status']
   reason: RouteOutput<'verificationResult'>['reason']
-  expiresAt: number
 }
 
 type MockState = {
   session: SessionView
   seq: number
-  walletState: RouteOutput<'walletStatus'>
-  enrollments: StoredEnrollment[]
-  roster: StoredRoster[]
-  passes: StoredPass[]
-  audit: StoredAudit[]
+  wallet: Wallet | null
+  // The wallet's own vote in the current poll, so the consent screen can show "you already voted".
+  walletVote: string | null
   round: RouteOutput<'polls'>
-  runs: StoredRun[]
   verifications: Record<string, StoredVerification>
   protectedVotedInRound: boolean
 }
 
-const credentialCheckResults: RouteOutput<'startRun'>['checks'] = [
-  { fixture: 'Synthetic identities without enrollment', expected: 'AUTHORIZATION_REQUIRED', observed: 'AUTHORIZATION_REQUIRED', passed: true },
-  { fixture: 'Fabricated pass (unknown key)', expected: 'PASS_INVALID', observed: 'PASS_INVALID', passed: true },
-  { fixture: 'Modified pass claims (tampered JWS)', expected: 'PASS_INVALID', observed: 'PASS_INVALID', passed: true },
-  { fixture: 'Copied pass without fresh WebAuthn proof', expected: 'WEBAUTHN_FAILED', observed: 'WEBAUTHN_FAILED', passed: true },
-  { fixture: 'Previously claimed challenge replay', expected: 'CHALLENGE_USED', observed: 'CHALLENGE_USED', passed: true },
-  { fixture: 'Previously consumed authorization code', expected: 'CODE_USED', observed: 'CODE_USED', passed: true },
-  { fixture: 'Second approved ballot for same participant', expected: 'DUPLICATE_VOTE', observed: 'DUPLICATE_VOTE', passed: true },
-  { fixture: 'Expired Human Pass at redemption', expected: 'PASS_EXPIRED', observed: 'PASS_EXPIRED', passed: true },
-  { fixture: 'Revoked Human Pass at redemption', expected: 'PASS_REVOKED', observed: 'PASS_REVOKED', passed: true },
-  { fixture: 'Valid control (bound pass + fresh UV)', expected: 'ACCEPTED', observed: 'ACCEPTED', passed: true },
-]
-
-function nowUnix() {
-  return Math.floor(Date.now() / 1000)
-}
-
-function makeWalletState(scenario: MockScenario, now: number): RouteOutput<'walletStatus'> {
-  const en = { id: 'en_live_1', status: 'pending' as const, createdAt: now - 45, expiresAt: now + 555, decisionReason: null }
-  const enApproved = { ...en, status: 'approved' as const }
-  const validPass = {
-    id: 'pass_live_1',
-    status: 'valid' as const,
-    issuedAt: now - 300,
-    expiresAt: now + 30 * 86400,
-    authority: localApps.authority.title,
-  }
-  switch (scenario) {
-    case 'registered':
-      return { status: 'registered', enrollment: null, pass: null }
-    case 'approved':
-    case 'duplicate':
-      return { status: 'approved', enrollment: enApproved, pass: validPass }
-    case 'rejected':
-      return { status: 'rejected', enrollment: { ...en, status: 'rejected', decisionReason: 'not_present' }, pass: null }
-    case 'expired':
-      return { status: 'expired', enrollment: { ...en, status: 'expired', expiresAt: now - 30 }, pass: null }
-    case 'revoked':
-      return { status: 'revoked', enrollment: enApproved, pass: { ...validPass, status: 'revoked' } }
-    case 'pending':
-    default:
-      return { status: 'pending', enrollment: en, pass: null }
-  }
-}
+const nowUnix = () => Math.floor(Date.now() / 1000)
 
 function createInitialState(scenario: MockScenario): MockState {
-  const now = nowUnix()
-  const roster: StoredRoster[] = Array.from({ length: 12 }, (_, idx) => {
-    const num = String(idx + 1).padStart(2, '0')
-    return { seatCode: `JURY-${num}`, label: `Jury seat ${num}`, issued: idx < 2 }
-  })
-  const initialEnrollments: StoredEnrollment[] = [
-    { id: 'en_1', status: 'pending', createdAt: now - 90, expiresAt: now + 510, decisionReason: null, token: 'A'.repeat(22) },
-    { id: 'en_2', status: 'pending', createdAt: now - 210, expiresAt: now + 390, decisionReason: null, token: 'B'.repeat(21) + 'A' },
-    { id: 'en_3', status: 'approved', createdAt: now - 1400, expiresAt: now - 800, decisionReason: null },
-    { id: 'en_4', status: 'approved', createdAt: now - 2200, expiresAt: now - 1600, decisionReason: null },
-    { id: 'en_5', status: 'rejected', createdAt: now - 3100, expiresAt: now - 2500, decisionReason: 'not_present' },
-    { id: 'en_6', status: 'expired', createdAt: now - 4200, expiresAt: now - 3600, decisionReason: null },
-  ]
-  const initialPasses: StoredPass[] = [
-    { id: 'pass_2', seatCode: 'JURY-02', status: 'valid', expiresAt: now + 30 * 86400 },
-    { id: 'pass_1', seatCode: 'JURY-01', status: 'valid', expiresAt: now + 30 * 86400 },
-  ]
-  const initialAudit: StoredAudit[] = [
-    { id: 'audit_3', event: 'enrollment.approved', actorAdminId: 'admin_demo_1', targetId: 'en_3', outcome: 'ok', createdAt: now - 1340 },
-    { id: 'audit_2', event: 'enrollment.approved', actorAdminId: 'admin_demo_1', targetId: 'en_4', outcome: 'ok', createdAt: now - 2100 },
-    { id: 'audit_1', event: 'admin.login', actorAdminId: 'admin_demo_1', targetId: null, outcome: 'ok', createdAt: now - 2400 },
-  ]
-  const initialRound: RouteOutput<'polls'> = {
-    id: 'round_1',
-    demoEnabled: true,
-    polls: [
-      {
-        id: 'poll_open',
-        mode: 'unprotected',
-        question,
-        options: [
-          { id: 'opt_yes', key: 'yes', label: 'Yes', votes: 10 },
-          { id: 'opt_no', key: 'no', label: 'No', votes: 1 },
-          { id: 'opt_abstain', key: 'abstain', label: 'Abstain', votes: 0 },
-        ],
-        attempted: 11,
-        accepted: 11,
-        rejected: 0,
-        sources: { visitor: 1, synthetic: 10, verified: 0 },
-      },
-      {
-        id: 'poll_protected',
-        mode: 'protected',
-        question,
-        options: [
-          { id: 'opt_yes', key: 'yes', label: 'Yes', votes: 0 },
-          { id: 'opt_no', key: 'no', label: 'No', votes: 1 },
-          { id: 'opt_abstain', key: 'abstain', label: 'Abstain', votes: 0 },
-        ],
-        attempted: 1,
-        accepted: 1,
-        rejected: 0,
-        sources: { visitor: 0, synthetic: 0, verified: 1 },
-      },
-    ],
-  }
   return {
-    session: { ...fixtures.session },
-    seq: 10,
-    walletState: makeWalletState(scenario, now),
-    enrollments: initialEnrollments,
-    roster,
-    passes: initialPasses,
-    audit: initialAudit,
-    round: initialRound,
-    runs: [],
-    verifications: {},
-    protectedVotedInRound: scenario === 'duplicate',
+    session: { ...fixtures.session }, seq: 10, wallet: null, walletVote: null, round: round('round_1', [0, 1, 0]),
+    verifications: {}, protectedVotedInRound: scenario === 'duplicate',
   }
 }
 
-function getStorageKey(app: AppName) {
-  return `origin_mock_v1_${app}`
-}
+const storageKey = (app: AppName) => `origin_mock_v2_${app}`
 
 function canUseStorage() {
   try {
@@ -245,538 +119,193 @@ function canUseStorage() {
   }
 }
 
-export function setBrowserMockWalletScenario(scenario: MockScenario) {
-  if (!canUseStorage()) return
-  const key = getStorageKey('wallet')
-  const raw = window.sessionStorage.getItem(key)
-  const state: MockState = raw ? JSON.parse(raw) : createInitialState(scenario)
-  state.walletState = makeWalletState(scenario, nowUnix())
-  if (state.session.principal === 'anonymous') {
-    state.session = { principal: 'wallet', csrfToken }
-  }
-  window.sessionStorage.setItem(key, JSON.stringify(state))
-}
-
 export function resetBrowserMockState(app: AppName) {
-  if (!canUseStorage()) return
-  window.sessionStorage.removeItem(getStorageKey(app))
+  if (canUseStorage()) window.sessionStorage.removeItem(storageKey(app))
 }
 
-export function createMockTransport(
-  scenario: keyof typeof walletFixtures | 'duplicate' = 'pending',
-  options: { persist?: boolean } = {},
-): Transport {
-  const persist = options.persist ?? false
+export function createMockTransport(scenario: MockScenario = 'default', settings: { persist?: boolean } = {}): Transport {
+  const persist = settings.persist ?? false
   let memoryState = createInitialState(scenario)
 
   const readState = (app: AppName): MockState => {
-    if (persist && canUseStorage()) {
-      const raw = window.sessionStorage.getItem(getStorageKey(app))
-      if (raw) {
-        try {
-          return JSON.parse(raw) as MockState
-        } catch {
-          // Fall through to reset
-        }
+    if (!persist || !canUseStorage()) return memoryState
+    const raw = window.sessionStorage.getItem(storageKey(app))
+    if (raw) {
+      try {
+        return JSON.parse(raw) as MockState
+      } catch {
+        // Fall through to a fresh state
       }
-      const fresh = createInitialState(scenario)
-      window.sessionStorage.setItem(getStorageKey(app), JSON.stringify(fresh))
-      return fresh
     }
-    return memoryState
+    const fresh = createInitialState(scenario)
+    window.sessionStorage.setItem(storageKey(app), JSON.stringify(fresh))
+    return fresh
   }
 
   const writeState = (app: AppName, state: MockState) => {
     memoryState = state
-    if (persist && canUseStorage()) {
-      window.sessionStorage.setItem(getStorageKey(app), JSON.stringify(state))
-    }
+    if (persist && canUseStorage()) window.sessionStorage.setItem(storageKey(app), JSON.stringify(state))
   }
 
   const error = (code: ErrorCode, status: number, message = 'Fixture response for this development scenario.') =>
     Response.json({ error: { code, message, requestId: 'fixture' } }, { status })
 
-  const advanceRuns = (state: MockState) => {
-    const nowMs = Date.now()
-    for (const run of state.runs) {
-      if ((run.status === 'queued' || run.status === 'running') && run._completesAt && nowMs >= run._completesAt) {
-        run.status = 'completed'
-        if (run.scenario === 'bulk_votes' && run.count && !run._applied) {
-          run._applied = true
-          const optionKey = run._optionKey ?? 'yes'
-          const unprotected = state.round.polls[0]
-          const opt = unprotected.options.find(o => o.key === optionKey)
-          if (opt) opt.votes += run.count
-          unprotected.attempted += run.count
-          unprotected.accepted += run.count
-          unprotected.sources.synthetic += run.count
-          run.durationMs = run.count === 100 ? 184 : run.count === 1000 ? 642 : 2890
-          run.modes = {
-            unprotected: { attempted: run.count, accepted: run.count, rejected: 0, rejectionReasons: {} },
-            protected: {
-              attempted: run.count,
-              accepted: 0,
-              rejected: run.count,
-              rejectionReasons: { AUTHORIZATION_REQUIRED: run.count },
-            },
-          }
-        } else if (run.scenario === 'credential_checks') {
-          run.durationMs = 215
-          run.checks = credentialCheckResults
-        }
-      } else if (run.status === 'queued' && run._completesAt && nowMs >= run._completesAt - 900) {
-        run.status = 'running'
-      }
-    }
-  }
-
-  const sanitizeRun = (run: StoredRun): RouteOutput<'startRun'> => ({
-    id: run.id,
-    scenario: run.scenario,
-    status: run.status,
-    count: run.count,
-    durationMs: run.durationMs,
-    modes: run.modes,
-    checks: run.checks,
-  })
-
   return async ({ app, key, url, init }) => {
     const state = readState(app)
     const now = nowUnix()
     const status = routes[key].statuses[0]
-    const parsedUrl = new URL(url, 'http://localhost')
+    const path = new URL(url, 'http://localhost').pathname
     const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
-
-    if (key === 'session') {
-      return Response.json(state.session)
-    }
-
-    if (key === 'logout') {
-      if (state.session.principal === 'admin' || state.session.principal === 'operator') {
-        state.audit.unshift({
-          id: `audit_${++state.seq}`,
-          event: 'admin.logout',
-          actorAdminId: 'admin_demo_1',
-          targetId: null,
-          outcome: 'ok',
-          createdAt: now,
-        })
-      }
-      state.session = { principal: 'anonymous', csrfToken }
+    const signedIn = state.session.principal === 'wallet' && state.wallet
+    const save = <T>(response: T) => {
       writeState(app, state)
-      return new Response(null, { status })
+      return response
     }
 
-    if (key === 'adminLogin') {
-      const username = String(body.username ?? '')
-      if (username === 'bad-user' || String(body.password ?? '') === 'wrong-password-test') {
-        return error('BAD_LOGIN', 401, 'Invalid username or password.')
-      }
-      const principal = app === 'democracy' && username.includes('operator') ? 'operator' : 'admin'
-      state.session = { principal, csrfToken }
-      state.audit.unshift({
-        id: `audit_${++state.seq}`,
-        event: 'admin.login',
-        actorAdminId: principal === 'operator' ? 'operator_demo_1' : 'admin_demo_1',
-        targetId: null,
-        outcome: 'ok',
-        createdAt: now,
-      })
-      writeState(app, state)
-      return Response.json(state.session)
-    }
+    switch (key) {
+      case 'session':
+        return Response.json(state.session)
 
-    if (key === 'registerVerify') {
-      state.session = { principal: 'wallet', csrfToken }
-      state.walletState = { status: 'registered', enrollment: null, pass: null }
-      writeState(app, state)
-      return Response.json(state.session, { status })
-    }
+      case 'logout':
+        state.session = { principal: 'anonymous', csrfToken }
+        return save(new Response(null, { status }))
 
-    if (key === 'loginVerify') {
-      state.session = { principal: 'wallet', csrfToken }
-      writeState(app, state)
-      return Response.json(state.session)
-    }
-
-    if (key === 'createEnrollment') {
-      if (state.walletState.pass) {
-        return error('DUPLICATE_ENROLLMENT', 409, 'This Wallet already has an issued Human Pass.')
-      }
-      if (state.walletState.enrollment?.status === 'pending' && !body.replaceEnrollmentId) {
-        return error('ENROLLMENT_PENDING', 409, 'An enrollment request is already pending.')
-      }
-      const newEnrollment = {
-        id: `en_${++state.seq}`,
-        status: 'pending' as const,
-        createdAt: now,
-        expiresAt: now + 600,
-        decisionReason: null,
-      }
-      const token = 'A'.repeat(22)
-      state.walletState = { status: 'pending', enrollment: newEnrollment, pass: null }
-      writeState(app, state)
-      return Response.json({ enrollment: newEnrollment, token }, { status })
-    }
-
-    if (key === 'walletStatus') {
-      if (!persist && scenario !== 'duplicate') {
-        return Response.json(walletFixtures[scenario])
-      }
-      return Response.json(state.walletState)
-    }
-
-    if (key === 'enrollments') {
-      const requestedStatus = parsedUrl.searchParams.get('status') ?? 'pending'
-      const items = state.enrollments
-        .filter(item => item.status === requestedStatus)
-        .map(({ token: _t, ...view }) => view)
-      return Response.json({ items })
-    }
-
-    if (key === 'resolveEnrollment') {
-      const token = String(body.token ?? '')
-      if (token.startsWith('BAD')) {
-        return error('ENROLLMENT_TOKEN_INVALID', 404, 'Enrollment code not found.')
-      }
-      const match = state.enrollments.find(item => item.token === token && item.status === 'pending')
-        ?? state.enrollments.find(item => item.status === 'pending')
-      if (!match) {
-        const fresh: StoredEnrollment = {
-          id: `en_${++state.seq}`,
-          status: 'pending',
-          createdAt: now - 20,
-          expiresAt: now + 580,
-          decisionReason: null,
-          token,
+      case 'adminLogin': {
+        const username = String(body.username ?? '')
+        if (username === 'bad-user' || String(body.password ?? '') === 'wrong-password-test') {
+          return error('BAD_LOGIN', 401, 'Invalid username or password.')
         }
-        state.enrollments.unshift(fresh)
-        writeState(app, state)
-        const { token: _t, ...view } = fresh
-        return Response.json(view)
+        state.session = { principal: username.includes('operator') ? 'operator' : 'admin', csrfToken }
+        return save(Response.json(state.session))
       }
-      const { token: _t, ...view } = match
-      return Response.json(view)
-    }
 
-    if (key === 'decideEnrollment') {
-      const matchId = parsedUrl.pathname.match(/\/enrollments\/([^/]+)\/decision$/)?.[1]
-      const target = state.enrollments.find(item => item.id === matchId)
-      if (!target) return error('NOT_FOUND', 404, 'Enrollment request not found.')
-      if (target.status !== 'pending') return error('ENROLLMENT_CLOSED', 409, 'Enrollment request already decided.')
+      case 'registerVerify':
+        state.session = { principal: 'wallet', csrfToken }
+        state.wallet = newWallet(now)
+        return save(Response.json(state.session, { status }))
 
-      if (body.decision === 'approve') {
-        // A seat is optional. Without one the mock records a fresh seat, like the live server.
-        let seatCode = String(body.seatCode ?? '').trim().toUpperCase()
-        if (seatCode) {
-          const seat = state.roster.find(r => r.seatCode === seatCode)
-          if (!seat) return error('NOT_FOUND', 404, 'Roster seat not found.')
-          if (seat.issued) {
-            return error('DUPLICATE_ENROLLMENT', 409, 'That roster seat already has an issued Human Pass.')
-          }
-          seat.issued = true
+      case 'loginVerify':
+        state.session = { principal: 'wallet', csrfToken }
+        state.wallet ??= newWallet(now)
+        return save(Response.json(state.session))
+
+      case 'walletProfile':
+        if (!signedIn) return error('SESSION_REQUIRED', 401, 'Sign in again.')
+        return Response.json(state.wallet)
+
+      case 'linkCreate':
+        if (!signedIn) return error('SESSION_REQUIRED', 401, 'Sign in again.')
+        if (state.wallet!.passkeys.length >= 8) return error('DEVICE_LIMIT', 409, 'A wallet can hold at most 8 passkeys.')
+        state.wallet!.link = { expiresAt: now + 300, status: 'open', joinedDevice: null }
+        return save(Response.json({ url: `${origin('wallet')}/link#code=${linkCode}`, expiresAt: now + 300 }, { status }))
+
+      case 'linkCancel':
+        if (state.wallet?.link) state.wallet.link.status = 'closed'
+        return save(new Response(null, { status }))
+
+      case 'linkPreview':
+        return Response.json({ createdAt: state.wallet?.createdAt ?? mockTime, devices: ['Mac · Chrome'], expiresAt: now + 300 })
+
+      case 'joinVerify':
+      case 'joinWithExisting': {
+        const wallet = state.wallet ?? newWallet(now)
+        if (key === 'joinVerify') {
+          wallet.passkeys.push({ createdAt: now, provider: null, synced: false, usedOn: [{ label: 'iPhone · Safari', lastSeenAt: now }] })
         } else {
-          seatCode = `P-${String(++state.seq).padStart(8, '0')}`
-          state.roster.push({ seatCode, label: 'Verified participant', issued: true })
+          wallet.passkeys[0].usedOn.unshift({ label: 'iPhone · Safari', lastSeenAt: now })
         }
-        target.status = 'approved'
-        target.decisionReason = null
-        const newPassId = `pass_${++state.seq}`
-        state.passes.unshift({ id: newPassId, seatCode, status: 'valid', expiresAt: now + 30 * 86400 })
-        state.audit.unshift({
-          id: `audit_${++state.seq}`,
-          event: 'enrollment.approved',
-          actorAdminId: 'admin_demo_1',
-          targetId: target.id,
-          outcome: 'ok',
-          createdAt: now,
+        wallet.devices = wallet.passkeys.reduce((sum, passkey) => sum + Math.max(1, passkey.usedOn.length), 0)
+        if (wallet.link) wallet.link = { ...wallet.link, status: 'joined', joinedDevice: 'iPhone · Safari' }
+        state.wallet = wallet
+        state.session = { principal: 'wallet', csrfToken }
+        return save(Response.json(state.session, { status }))
+      }
+
+      case 'polls':
+        state.round.polls[1].voted = state.protectedVotedInRound
+        return save(Response.json(state.round))
+
+      case 'createVerification': {
+        const protectedPoll = state.round.polls[1]
+        if (body.pollId !== protectedPoll.id) return error('POLL_CLOSED', 409, 'This voting round has closed.')
+        const option = protectedPoll.options.find(item => item.id === body.optionId)
+        if (!option) return error('OPTION_INVALID', 400, 'Option not found on this poll.')
+        if (state.protectedVotedInRound) return error('DUPLICATE_VOTE', 409, 'This browser already voted in the current poll.')
+        const requestId = `vr_${option.key}_${++state.seq}`
+        state.verifications[requestId] = { requestId, optionId: option.id, optionLabel: option.label, status: 'pending', reason: null }
+        return save(Response.json({
+          requestId, state: sharedMockState, redirectUrl: `${origin('wallet')}/verify#request=${requestId}`,
+        }, { status }))
+      }
+
+      case 'verificationRequest': {
+        const requestId = path.match(/\/verifications\/([^/]+)$/)?.[1] ?? 'vr_1'
+        const optionLabel = requestId.startsWith('vr_no_') ? 'No' : requestId.startsWith('vr_abstain_') ? 'Abstain' : 'Yes'
+        return Response.json({
+          requestId, site: 'ORIGIN Democracy', siteOrigin: origin('democracy'), question, optionLabel,
+          expiresAt: now + 180, previousChoice: state.walletVote,
         })
-        writeState(app, state)
-        const { token: _t, ...view } = target
-        return Response.json({ enrollment: view, passId: newPassId })
       }
 
-      target.status = 'rejected'
-      target.decisionReason = body.reason as 'not_present' | 'not_on_roster' | 'other'
-      state.audit.unshift({
-        id: `audit_${++state.seq}`,
-        event: 'enrollment.rejected',
-        actorAdminId: 'admin_demo_1',
-        targetId: target.id,
-        outcome: String(body.reason),
-        createdAt: now,
-      })
-      writeState(app, state)
-      const { token: _t, ...view } = target
-      return Response.json({ enrollment: view, passId: null })
-    }
+      case 'verificationOptions':
+        if (state.walletVote) return error('DUPLICATE_VOTE', 409, 'This wallet has already voted in the current poll.')
+        return Response.json(fixtures.verificationOptions)
 
-    if (key === 'roster') {
-      return Response.json({ items: state.roster })
-    }
-
-    if (key === 'passes') {
-      return Response.json({ items: state.passes })
-    }
-
-    if (key === 'revokePass') {
-      const passId = parsedUrl.pathname.match(/\/passes\/([^/]+)\/revoke$/)?.[1]
-      const target = state.passes.find(p => p.id === passId)
-      if (!target) return error('NOT_FOUND', 404, 'Human Pass not found.')
-      if (target.status !== 'revoked') {
-        target.status = 'revoked'
-        state.audit.unshift({
-          id: `audit_${++state.seq}`,
-          event: 'pass.revoked',
-          actorAdminId: 'admin_demo_1',
-          targetId: target.id,
-          outcome: String(body.reason ?? 'holder_request'),
-          createdAt: now,
-        })
-        writeState(app, state)
+      case 'authorizeVerification': {
+        if (state.walletVote) return error('DUPLICATE_VOTE', 409, 'This wallet has already voted in the current poll.')
+        const requestId = path.match(/\/verifications\/([^/]+)\/authorize$/)?.[1] ?? ''
+        state.walletVote = requestId.startsWith('vr_no_') ? 'No' : requestId.startsWith('vr_abstain_') ? 'Abstain' : 'Yes'
+        return save(Response.json({ redirectUrl: `${callback}#code=${sharedMockCode}&state=${sharedMockState}` }))
       }
-      return Response.json({ id: target.id, status: 'revoked' })
-    }
 
-    if (key === 'stats') {
-      const stats = {
-        pending: state.enrollments.filter(e => e.status === 'pending').length,
-        approved: state.enrollments.filter(e => e.status === 'approved').length,
-        rejected: state.enrollments.filter(e => e.status === 'rejected').length,
-        expired: state.enrollments.filter(e => e.status === 'expired').length,
-        validPasses: state.passes.filter(p => p.status === 'valid').length,
-        revokedPasses: state.passes.filter(p => p.status === 'revoked').length,
-      }
-      return Response.json(stats)
-    }
+      case 'declineVerification':
+        return Response.json({ redirectUrl: `${callback}#state=${sharedMockState}&outcome=declined` })
 
-    if (key === 'audit') {
-      const limit = Number(parsedUrl.searchParams.get('limit') ?? '20')
-      return Response.json({ items: state.audit.slice(0, limit) })
-    }
-
-    if (key === 'polls') {
-      advanceRuns(state)
-      writeState(app, state)
-      return Response.json(state.round)
-    }
-
-    if (key === 'createVerification') {
-      const protectedPoll = state.round.polls[1]
-      if (body.pollId !== protectedPoll.id) return error('POLL_CLOSED', 409, 'This voting round has closed.')
-      const opt = protectedPoll.options.find(o => o.id === body.optionId)
-      if (!opt) return error('OPTION_INVALID', 400, 'Option not found on this poll.')
-      const requestId = `vr_${opt.key}_${++state.seq}`
-      state.verifications[requestId] = {
-        requestId,
-        pollId: protectedPoll.id,
-        optionId: opt.id,
-        optionKey: opt.key,
-        optionLabel: opt.label,
-        state: sharedMockState,
-        status: 'pending',
-        reason: null,
-        expiresAt: now + 180,
-      }
-      writeState(app, state)
-      return Response.json({
-        requestId,
-        state: sharedMockState,
-        redirectUrl: `${localOrigin('wallet')}/verify#request=${requestId}`,
-      }, { status: 201 })
-    }
-
-    if (key === 'verificationRequest') {
-      const requestId = parsedUrl.pathname.match(/\/verifications\/([^/]+)$/)?.[1] ?? 'vr_1'
-      const optionLabel = requestId.startsWith('vr_no_')
-        ? 'No'
-        : requestId.startsWith('vr_abstain_')
-          ? 'Abstain'
-          : 'Yes'
-      return Response.json({
-        requestId,
-        site: 'ORIGIN Democracy',
-        siteOrigin: localOrigin('democracy'),
-        question,
-        optionLabel,
-        expiresAt: now + 180,
-      })
-    }
-
-    if (key === 'verificationOptions') {
-      if (state.walletState.status === 'revoked' || state.walletState.pass?.status === 'revoked') {
-        return error('PASS_REVOKED', 403, 'Your ORIGIN Human Pass has been revoked.')
-      }
-      if (state.walletState.pass?.status === 'expired') {
-        return error('PASS_EXPIRED', 403, 'Your ORIGIN Human Pass has expired.')
-      }
-      if (persist && state.walletState.status !== 'approved') {
-        return error('PASS_REQUIRED', 403, 'Enroll and receive an approved Human Pass first.')
-      }
-      return Response.json(fixtures.verificationOptions)
-    }
-
-    if (key === 'authorizeVerification') {
-      if (state.walletState.status === 'revoked' || state.walletState.pass?.status === 'revoked') {
-        return error('PASS_REVOKED', 403, 'Your ORIGIN Human Pass has been revoked.')
-      }
-      if (state.walletState.pass?.status === 'expired') {
-        return error('PASS_EXPIRED', 403, 'Your ORIGIN Human Pass has expired.')
-      }
-      if (persist && state.walletState.status !== 'approved') {
-        return error('PASS_REQUIRED', 403, 'Enroll and receive an approved Human Pass first.')
-      }
-      return Response.json({
-        redirectUrl: `${callback}#code=${sharedMockCode}&state=${sharedMockState}`,
-      })
-    }
-
-    if (key === 'declineVerification') {
-      return Response.json({
-        redirectUrl: `${callback}#state=${sharedMockState}&outcome=declined`,
-      })
-    }
-
-    if (key === 'completeVote') {
-      if (!body.code) return error('AUTHORIZATION_REQUIRED', 401, 'Missing authorization grant.')
-      if (body.state !== sharedMockState) return error('STATE_MISMATCH', 400, 'Verification state did not match.')
-      const pending = Object.values(state.verifications).reverse().find(v => v.state === body.state && v.status === 'pending')
-      if (scenario === 'duplicate' || state.protectedVotedInRound) {
-        if (pending) {
-          pending.status = 'rejected'
-          pending.reason = 'DUPLICATE_VOTE'
+      case 'completeVote': {
+        if (!body.code) return error('AUTHORIZATION_REQUIRED', 401, 'Missing authorization grant.')
+        if (body.state !== sharedMockState) return error('STATE_MISMATCH', 400, 'Verification state did not match.')
+        const pending = Object.values(state.verifications).reverse().find(item => item.status === 'pending')
+        const protectedPoll = state.round.polls[1]
+        if (state.protectedVotedInRound) {
+          if (pending) Object.assign(pending, { status: 'rejected', reason: 'DUPLICATE_VOTE' })
+          protectedPoll.attempted += 1
+          protectedPoll.rejected += 1
+          return save(error('DUPLICATE_VOTE', 409, 'This wallet has already voted in the current poll.'))
         }
-        state.round.polls[1].attempted += 1
-        state.round.polls[1].rejected += 1
-        writeState(app, state)
-        return error('DUPLICATE_VOTE', 409, 'This participant already voted in this poll.')
+        const target = protectedPoll.options.find(item => item.id === pending?.optionId) ?? protectedPoll.options[0]
+        target.votes += 1
+        protectedPoll.attempted += 1
+        protectedPoll.accepted += 1
+        protectedPoll.sources.wallet += 1
+        state.protectedVotedInRound = true
+        if (pending) Object.assign(pending, { status: 'accepted', reason: null })
+        return save(Response.json({ status: 'accepted', reason: null }, { status }))
       }
-      const protectedPoll = state.round.polls[1]
-      const targetOption = pending
-        ? protectedPoll.options.find(o => o.id === pending.optionId)
-        : protectedPoll.options[0]
-      if (targetOption) targetOption.votes += 1
-      protectedPoll.attempted += 1
-      protectedPoll.accepted += 1
-      protectedPoll.sources.verified += 1
-      state.protectedVotedInRound = true
-      if (pending) {
-        pending.status = 'accepted'
-        pending.reason = null
-      }
-      writeState(app, state)
-      return Response.json({ status: 'accepted', reason: null }, { status: 201 })
-    }
 
-    if (key === 'verificationResult') {
-      const requestId = parsedUrl.pathname.match(/\/verifications\/([^/]+)\/result$/)?.[1]
-      if (scenario === 'duplicate') {
-        return Response.json({ status: 'rejected', reason: 'DUPLICATE_VOTE' })
+      case 'verificationResult': {
+        if (scenario === 'duplicate') return Response.json({ status: 'rejected', reason: 'DUPLICATE_VOTE' })
+        const requestId = path.match(/\/verifications\/([^/]+)\/result$/)?.[1]
+        const record = requestId ? state.verifications[requestId] : undefined
+        if (!record) return Response.json(fixtures.verificationResult)
+        // In mock mode Wallet's decline cannot reach this tab's state, so the callback's read stands in for it.
+        if (record.status === 'pending') record.status = 'declined'
+        return save(Response.json({ status: record.status, reason: record.reason }))
       }
-      if (requestId && state.verifications[requestId]) {
-        const record = state.verifications[requestId]
-        if (record.status === 'pending') {
-          record.status = 'declined'
-          writeState(app, state)
+
+      case 'reset': {
+        if (state.session.principal !== 'admin' && state.session.principal !== 'operator') {
+          return error('FORBIDDEN', 403, 'This session cannot perform that action.')
         }
-        return Response.json({ status: record.status, reason: record.reason })
+        if (body.roundId !== state.round.id) return error('POLL_CLOSED', 409, 'This round has already been closed.')
+        state.round = round(`round_${++state.seq}`, [0, 0, 0])
+        state.verifications = {}
+        state.protectedVotedInRound = false
+        state.walletVote = null
+        return save(Response.json({ roundId: state.round.id }, { status }))
       }
-      return Response.json(fixtures.verificationResult)
-    }
 
-    if (key === 'startRun') {
-      advanceRuns(state)
-      if (!state.round.demoEnabled) return error('DEMO_DISABLED', 403, 'Demo simulator is disabled.')
-      if (state.runs.some(r => r.status === 'queued' || r.status === 'running')) {
-        return error('RUN_IN_PROGRESS', 409, 'Another simulation run is already in progress.')
-      }
-      const runId = `run_${++state.seq}`
-      const isChecks = body.scenario === 'credential_checks'
-      const newRun: StoredRun = isChecks
-        ? {
-            id: runId,
-            scenario: 'credential_checks',
-            status: 'queued',
-            count: null,
-            durationMs: null,
-            modes: null,
-            checks: [],
-            _completesAt: Date.now() + (persist ? 1300 : 10_000),
-          }
-        : {
-            id: runId,
-            scenario: 'bulk_votes',
-            status: 'queued',
-            count: body.count as 100 | 1000 | 10000,
-            durationMs: null,
-            modes: { unprotected: { ...metrics }, protected: { ...metrics } },
-            checks: [],
-            _optionKey: body.optionKey as 'yes' | 'no' | 'abstain',
-            _completesAt: Date.now() + (persist ? 1500 : 10_000),
-          }
-      state.runs.unshift(newRun)
-      writeState(app, state)
-      return Response.json(sanitizeRun(newRun), { status })
+      default:
+        return Response.json(fixtures[key], { status })
     }
-
-    if (key === 'runs') {
-      advanceRuns(state)
-      writeState(app, state)
-      return Response.json({ items: state.runs.slice(0, 10).map(sanitizeRun) })
-    }
-
-    if (key === 'reset') {
-      advanceRuns(state)
-      if (!state.round.demoEnabled) return error('DEMO_DISABLED', 403, 'Demo reset is disabled.')
-      if (state.runs.some(r => r.status === 'queued' || r.status === 'running')) {
-        return error('RUN_IN_PROGRESS', 409, 'Wait for the active simulation run to finish before resetting.')
-      }
-      if (body.roundId !== state.round.id) {
-        return error('POLL_CLOSED', 409, 'This round has already been closed.')
-      }
-      const nextNum = ++state.seq
-      const newRoundId = `round_${nextNum}`
-      state.round = {
-        id: newRoundId,
-        demoEnabled: true,
-        polls: [
-          {
-            id: `poll_open_${nextNum}`,
-            mode: 'unprotected',
-            question,
-            options: [
-              { id: `opt_yes_${nextNum}`, key: 'yes', label: 'Yes', votes: 0 },
-              { id: `opt_no_${nextNum}`, key: 'no', label: 'No', votes: 0 },
-              { id: `opt_abstain_${nextNum}`, key: 'abstain', label: 'Abstain', votes: 0 },
-            ],
-            attempted: 0,
-            accepted: 0,
-            rejected: 0,
-            sources: { visitor: 0, synthetic: 0, verified: 0 },
-          },
-          {
-            id: `poll_protected_${nextNum}`,
-            mode: 'protected',
-            question,
-            options: [
-              { id: `opt_p_yes_${nextNum}`, key: 'yes', label: 'Yes', votes: 0 },
-              { id: `opt_p_no_${nextNum}`, key: 'no', label: 'No', votes: 0 },
-              { id: `opt_p_abstain_${nextNum}`, key: 'abstain', label: 'Abstain', votes: 0 },
-            ],
-            attempted: 0,
-            accepted: 0,
-            rejected: 0,
-            sources: { visitor: 0, synthetic: 0, verified: 0 },
-          },
-        ],
-      }
-      state.runs = []
-      state.verifications = {}
-      state.protectedVotedInRound = false
-      writeState(app, state)
-      return Response.json({ roundId: newRoundId }, { status: 201 })
-    }
-
-    return Response.json(fixtures[key], { status })
   }
 }

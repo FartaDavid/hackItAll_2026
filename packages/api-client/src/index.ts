@@ -27,11 +27,16 @@ type WireInput = {
   body?: unknown
 }
 const live: Transport = ({ url, init }) => fetch(url, init)
-const startsSession = new Set<RouteId>(['session', 'adminLogin', 'registerVerify', 'loginVerify'])
+const startsSession = new Set<RouteId>(['session', 'adminLogin', 'registerVerify', 'loginVerify', 'joinVerify', 'joinWithExisting'])
+
+// The server no longer accepts the session the page thinks it has (it expired, was signed out elsewhere, or
+// changed). The app re-reads the session so the screen matches.
+const sessionLostCodes = new Set<ErrorCode>(['SESSION_REQUIRED', 'FORBIDDEN', 'CSRF_FAILED'])
 
 export function createApiClient(app: AppName, transport: Transport = live) {
   let csrf: string | undefined
   let bootstrap: Promise<SessionView> | undefined
+  const sessionLost = new Set<(code: ErrorCode) => void>()
 
   async function send<K extends RouteId>(key: K, input: RouteInput<K>): Promise<RouteOutput<K>> {
     const route: RouteDefinition = routes[key]
@@ -58,6 +63,7 @@ export function createApiClient(app: AppName, transport: Transport = live) {
       if (error.success) {
         const { code, message, requestId } = error.data.error
         if (code === 'SESSION_REQUIRED' || code === 'CSRF_FAILED') csrf = undefined
+        if (sessionLostCodes.has(code) && key !== 'session' && key !== 'logout') for (const listener of sessionLost) listener(code)
         throw new OriginApiError(code, message, response.status, requestId, response.headers.get('Retry-After') ?? undefined)
       }
       throw new OriginApiError('INTERNAL_ERROR', 'The server returned an unexpected response.', response.status)
@@ -74,7 +80,15 @@ export function createApiClient(app: AppName, transport: Transport = live) {
     return bootstrap
   }
 
-  return { request: send, getSession, logout: () => send('logout', { body: {} }) }
+  return {
+    request: send,
+    getSession,
+    logout: () => send('logout', { body: {} }),
+    onSessionLost(listener: (code: ErrorCode) => void) {
+      sessionLost.add(listener)
+      return () => { sessionLost.delete(listener) }
+    },
+  }
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>

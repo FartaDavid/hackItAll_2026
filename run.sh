@@ -11,12 +11,11 @@ if [[ "$MODE" == "-h" || "$MODE" == "--help" ]]; then
 ORIGIN 2080 — Local Website Runner
 
 Usage:
-  ./run.sh          Start all 3 websites in interactive mock mode (default)
-  ./run.sh mock     Start all 3 websites in interactive mock mode (no backend needed)
-  ./run.sh live     Setup local secrets/DB if needed and start Express + all 3 websites
+  ./run.sh          Start both websites in interactive mock mode (default)
+  ./run.sh mock     Start both websites in interactive mock mode (no backend needed)
+  ./run.sh live     Setup local secrets/DB if needed and start Express + both websites
 
 Websites:
-  ORIGIN Authority  ->  http://authority.localhost:5173
   ORIGIN Wallet     ->  http://wallet.localhost:5174
   ORIGIN Democracy  ->  http://democracy.localhost:5175
 EOF
@@ -39,10 +38,10 @@ case "$MODE" in
     ;;
   live)
     if [[ ! -f .env || ! -f var/origin.sqlite ]]; then
-      echo "Initializing local secrets, keys, and SQLite seed (npm run setup:local)..."
+      echo "Initializing local secrets and SQLite seed (npm run setup:local)..."
       npm run setup:local
     fi
-    echo "Starting Express API (127.0.0.1:4000) + Authority (:5173) + Wallet (:5174) + Democracy (:5175)..."
+    echo "Starting Express API (127.0.0.1:4000) + Wallet (:5174) + Democracy (:5175)..."
     exec npm run dev
     ;;
   *)

@@ -6,9 +6,7 @@ export const newId = () => randomBytes(16).toString('base64url')
 export const newSecret32 = () => randomBytes(32).toString('base64url')
 export const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest()
 
-export type AuditEvent =
-  | 'admin.login' | 'admin.logout' | 'enrollment.approved' | 'enrollment.rejected'
-  | 'enrollment.superseded' | 'pass.revoked' | 'simulation.started' | 'demo.reset'
+export type AuditEvent = 'admin.login' | 'admin.logout' | 'simulation.started' | 'demo.reset'
 
 export function writeAudit(db: Database, event: AuditEvent, entry: {
   actorAdminId: string | null; targetKind: string; targetId: string | null; outcome: string; time: number

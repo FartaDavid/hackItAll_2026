@@ -8,10 +8,17 @@ describe('shared API', () => {
     expect(validateMockFixtures).not.toThrow()
   })
 
-  it('normalizes URL inputs and rejects an unexpected ballot field', () => {
-    expect(routes.enrollments.input.parse({})).toEqual({ query: { status: 'pending' } })
-    expect(routes.audit.input.parse({ query: {} })).toEqual({ query: { limit: '20' } })
+  it('rejects an unexpected ballot field and defaults the passkey method to this device', () => {
     expect(routes.completeVote.input.safeParse({ body: { optionId: 'opt_1' } }).success).toBe(false)
+    expect(routes.registerOptions.input.parse({ body: {} })).toEqual({ body: { method: 'device', known: [] } })
+    expect(routes.registerOptions.input.parse({ body: { method: 'phone' } })).toEqual({ body: { method: 'phone', known: [] } })
+    expect(routes.registerOptions.input.safeParse({ body: { method: 'usb' } }).success).toBe(false)
+  })
+
+  it('has no Authority, enrollment or Human Pass in the contract', () => {
+    expect(Object.keys(routes).filter(key => /enroll|pass|roster|stats|audit/i.test(key))).toEqual([])
+    expect(Object.values(routes).flatMap(route => route.apps as readonly string[])).not.toContain('authority')
+    expect(JSON.stringify(Object.values(routes).map(route => route.errors))).not.toMatch(/PASS_|ENROLLMENT_/)
   })
 
   it('bootstraps once for concurrent actions and sends authenticated POST headers', async () => {
@@ -26,12 +33,12 @@ describe('shared API', () => {
       return mock(request)
     })
     await Promise.all([
-      client.request('createVerification', { body: { pollId: 'poll_protected', optionId: 'opt_no' } }),
+      client.request('createVerification', { body: { pollId: 'round_1_protected', optionId: 'round_1_protected_no' } }),
       client.request('polls', {}),
     ])
     expect(count).toBe(1)
     await expect(client.logout()).resolves.toBeUndefined()
-    await expect(client.request('walletStatus', {})).rejects.toThrow('different app')
+    await expect(client.request('walletProfile', {})).rejects.toThrow('different app')
   })
 
   it('returns typed fixture errors and terminal states', async () => {
@@ -40,55 +47,69 @@ describe('shared API', () => {
       .rejects.toMatchObject({ code: 'AUTHORIZATION_REQUIRED', status: 401 })
     await expect(client.request('verificationResult', { params: { requestId: 'vr_1' } }))
       .resolves.toEqual({ status: 'rejected', reason: 'DUPLICATE_VOTE' })
-    const wallet = createApiClient('wallet', createMockTransport('revoked'))
-    await expect(wallet.request('walletStatus', {})).resolves.toMatchObject({ status: 'revoked' })
+    // Like the live server, a signed-out browser cannot read a wallet.
+    const wallet = createApiClient('wallet', createMockTransport())
+    await expect(wallet.request('walletProfile', {})).rejects.toMatchObject({ code: 'SESSION_REQUIRED' })
   })
 
-  it('supports interactive stateful Authority enrollment, pass issuance, and revocation in mock mode', async () => {
-    const authority = createApiClient('authority', createMockTransport('pending'))
-    await expect(authority.request('adminLogin', {
-      body: { username: 'demo-admin', password: 'origin-demo-2080' },
-    })).resolves.toMatchObject({ principal: 'admin' })
+  it('tells the app when the server stops accepting its session, so the screen can catch up', async () => {
+    const wallet = createApiClient('wallet', createMockTransport())
+    const lost: string[] = []
+    const stop = wallet.onSessionLost(code => lost.push(code))
+    await expect(wallet.request('walletProfile', {})).rejects.toBeTruthy()
+    expect(lost).toEqual(['SESSION_REQUIRED'])
+    stop()
+    await expect(wallet.request('walletProfile', {})).rejects.toBeTruthy()
+    expect(lost).toHaveLength(1)
+  })
 
-    const resolved = await authority.request('resolveEnrollment', { body: { token: 'A'.repeat(22) } })
-    expect(resolved.status).toBe('pending')
+  it('treats a whole IPv6 /64 as one visitor for rate limits', async () => {
+    const { clientKey } = await import('../server/src/platform/rate-limit.js')
+    expect(clientKey('2001:db8:abcd:12:1::5')).toBe(clientKey('2001:db8:abcd:12:ffff::1'))
+    expect(clientKey('2001:db8:abcd:12::1')).toBe('2001:db8:abcd:12::/64')
+    expect(clientKey('2001:db8:abcd:13::1')).not.toBe(clientKey('2001:db8:abcd:12::1'))
+    expect(clientKey('::ffff:203.0.113.7')).toBe('203.0.113.7')
+    expect(clientKey('203.0.113.7')).toBe('203.0.113.7')
+    expect(clientKey(undefined)).toBe('unknown')
+  })
 
-    // Seat JURY-01 is pre-issued in mock state
-    await expect(authority.request('decideEnrollment', {
-      params: { enrollmentId: resolved.id },
-      body: { token: 'A'.repeat(22), decision: 'approve', seatCode: 'JURY-01', presenceConfirmed: true },
-    })).rejects.toMatchObject({ code: 'DUPLICATE_ENROLLMENT', status: 409 })
+  it('creates a wallet in mock mode with either passkey method', async () => {
+    const wallet = createApiClient('wallet', createMockTransport())
+    for (const method of ['device', 'phone'] as const) {
+      const options = await wallet.request('registerOptions', { body: { method } })
+      expect(options.optionsJSON.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' })
+    }
+    await expect(wallet.request('registerVerify', {
+      body: {
+        challengeId: 'ch_1',
+        response: { id: 'AQ', rawId: 'AQ', type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: 'AQ', attestationObject: 'AQ' } },
+      },
+    })).resolves.toMatchObject({ principal: 'wallet' })
+    await expect(wallet.request('walletProfile', {})).resolves.toMatchObject({ devices: 1, passkeys: [{ synced: true }] })
+  })
 
-    const approved = await authority.request('decideEnrollment', {
-      params: { enrollmentId: resolved.id },
-      body: { token: 'A'.repeat(22), decision: 'approve', seatCode: 'JURY-03', presenceConfirmed: true },
+  it('adds a device to a wallet in mock mode', async () => {
+    const wallet = createApiClient('wallet', createMockTransport())
+    const proof = { id: 'AQ', rawId: 'AQ', type: 'public-key' as const, clientExtensionResults: {}, response: { clientDataJSON: 'AQ', attestationObject: 'AQ' } }
+    await wallet.request('registerVerify', { body: { challengeId: 'ch_1', response: proof } })
+    const confirm = await wallet.request('linkOptions', { body: {} })
+    const link = await wallet.request('linkCreate', {
+      body: {
+        challengeId: confirm.challengeId,
+        response: { id: 'AQ', rawId: 'AQ', type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: 'AQ', authenticatorData: 'AQ', signature: 'AQ' } },
+      },
     })
-    expect(approved.enrollment.status).toBe('approved')
-    expect(approved.passId).toBeTruthy()
-
-    const passes = await authority.request('passes', {})
-    expect(passes.items.some(p => p.id === approved.passId && p.seatCode === 'JURY-03' && p.status === 'valid')).toBe(true)
-
-    // No seat is needed: the mock assigns one, like the live server.
-    const second = await authority.request('resolveEnrollment', { body: { token: 'B'.repeat(21) + 'A' } })
-    const seatless = await authority.request('decideEnrollment', {
-      params: { enrollmentId: second.id },
-      body: { token: 'B'.repeat(21) + 'A', decision: 'approve', presenceConfirmed: true },
-    })
-    expect(seatless.passId).toBeTruthy()
-
-    const revoked = await authority.request('revokePass', {
-      params: { passId: approved.passId! },
-      body: { reason: 'holder_request' },
-    })
-    expect(revoked).toEqual({ id: approved.passId, status: 'revoked' })
-
-    const audit = await authority.request('audit', { query: { limit: '10' } })
-    expect(audit.items[0].event).toBe('pass.revoked')
+    const code = new URLSearchParams(new URL(link.url).hash.slice(1)).get('code')!
+    const joining = await wallet.request('joinOptions', { body: { code } })
+    await wallet.request('joinVerify', { body: { code, challengeId: joining.challengeId, response: proof } })
+    const profile = await wallet.request('walletProfile', {})
+    expect(profile.passkeys).toHaveLength(2)
+    expect(profile.devices).toBe(2)
+    expect(profile.link).toMatchObject({ status: 'joined', joinedDevice: 'iPhone · Safari' })
   })
 
   it('supports interactive Democracy voting, duplicate detection, and round reset in mock mode', async () => {
-    const democracy = createApiClient('democracy', createMockTransport('pending'))
+    const democracy = createApiClient('democracy', createMockTransport())
     const before = await democracy.request('polls', {})
 
     const vr = await democracy.request('createVerification', {

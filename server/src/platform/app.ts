@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto'
 import express, { Router } from 'express'
 import type { ErrorRequestHandler } from 'express'
 import { appNames, apiPrefix } from '@origin/shared'
-import { mountAuthorityRoutes } from '../authority/routes.js'
 import { mountDemocracyRoutes } from '../democracy/routes.js'
 import { mountWalletRoutes } from '../wallet/routes.js'
 import { ApiError } from './errors.js'
 import { makeRouterTools } from './http.js'
 import type { Services } from './http.js'
-import { rateLimit } from './rate-limit.js'
+import { clientKey, rateLimit } from './rate-limit.js'
 
 export function createApp(services: Services) {
   const server = express()
@@ -22,7 +21,7 @@ export function createApp(services: Services) {
     next()
   })
   const tools = makeRouterTools(services)
-  const fromIp = (req: express.Request) => req.ip ?? 'loopback'
+  const fromIp = (req: express.Request) => clientKey(req.ip)
   const limitRead = rateLimit(fromIp, services.now, 120, 60)
   const limitBootstrap = rateLimit(fromIp, services.now, 60, 60)
   const limitWrite = rateLimit(fromIp, services.now, 120, 60)
@@ -54,7 +53,6 @@ export function createApp(services: Services) {
       ctx.sessions.logout(app, ctx.res, ctx.session)
       return { body: undefined }
     })
-    mountAuthorityRoutes(app, router, tools)
     if (app === 'wallet') mountWalletRoutes(router, tools)
     if (app === 'democracy') mountDemocracyRoutes(router, tools)
     server.use(apiPrefix(app), router)

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { localOrigin } from '@origin/shared'
+import { OriginApiError } from '@origin/api-client'
 import {
   AlertBanner,
   Button,
@@ -13,9 +13,11 @@ import {
   ShieldCheckIcon,
   StatusBadge,
   TerminalIcon,
+  usePageRestore,
   usePolling,
+  siteOrigin,
 } from '@origin/ui'
-import { api, savePendingVote } from '../api.js'
+import { api, clearPendingVote, forgetLocalVotes, hasVotedLocally, markVotedLocally, savePendingVote } from '../api.js'
 import { PollResults } from '../components/PollResults.js'
 
 export function DashboardPage() {
@@ -25,6 +27,9 @@ export function DashboardPage() {
   const [voteError, setVoteError] = useState<unknown>(null)
   const [roundResetNotice, setRoundResetNotice] = useState(false)
   const lastRoundIdRef = useRef<string | null>(null)
+  const [startingOver, setStartingOver] = useState(false)
+  // Coming back from Wallet with the browser's Back button restores this page with the button still spinning.
+  usePageRestore(() => setSubmitting(false))
 
   const pollsPoll = usePolling({
     fetcher: () => api.request('polls', {}),
@@ -42,9 +47,11 @@ export function DashboardPage() {
 
   const round = pollsPoll.data
   const activePoll = round ? round.polls[1] : null
+  // The server knows this session voted. The local marker keeps the button off if the session has since expired.
+  const alreadyVoted = Boolean(activePoll && (activePoll.voted || hasVotedLocally(activePoll.id)))
 
   async function handleStartProtectedVote() {
-    if (!activePoll || !selectedOptionId) return
+    if (!activePoll || !selectedOptionId || alreadyVoted) return
     setVoteError(null)
     setSubmitting(true)
     try {
@@ -67,8 +74,27 @@ export function DashboardPage() {
       })
       window.location.assign(parsedRedirect.toString())
     } catch (err) {
+      // This browser already voted. Remember it, so the button turns off instead of failing again.
+      if (err instanceof OriginApiError && err.code === 'DUPLICATE_VOTE') {
+        markVotedLocally(activePoll.id)
+        void pollsPoll.refresh()
+      }
       setVoteError(err)
       setSubmitting(false)
+    }
+  }
+
+  // On a shared computer, the next person starts a fresh Democracy session. Their own wallet still decides: a wallet
+  // that already voted is stopped in Wallet, before any fingerprint prompt.
+  async function startOver() {
+    setStartingOver(true)
+    try {
+      await api.logout().catch(() => undefined)
+      forgetLocalVotes()
+      clearPendingVote()
+      window.location.reload()
+    } finally {
+      setStartingOver(false)
     }
   }
 
@@ -119,7 +145,25 @@ export function DashboardPage() {
       )}
 
       <Card title="Cast your vote" accent="teal">
-        {voteError ? (
+        {alreadyVoted && (
+          <div className="mb-4">
+            <AlertBanner tone="success" title="You already voted">
+              Your vote in this poll is counted. Each wallet can vote once.
+              <div className="mt-2">
+                <button
+                  type="button"
+                  disabled={startingOver}
+                  onClick={() => void startOver()}
+                  className="text-xs font-medium text-origin-cyan underline underline-offset-2 hover:text-origin-text disabled:opacity-50"
+                >
+                  Someone else wants to vote on this computer
+                </button>
+              </div>
+            </AlertBanner>
+          </div>
+        )}
+
+        {voteError && !(alreadyVoted && voteError instanceof OriginApiError && voteError.code === 'DUPLICATE_VOTE') ? (
           <div className="mb-4">
             <ErrorDisplay error={voteError} title="Could not submit vote" />
           </div>
@@ -145,7 +189,7 @@ export function DashboardPage() {
                       name="poll-choice"
                       value={option.id}
                       checked={checked}
-                      disabled={submitting}
+                      disabled={submitting || alreadyVoted}
                       onChange={() => setSelectedOptionId(option.id)}
                       className="accent-origin-teal"
                     />
@@ -162,16 +206,16 @@ export function DashboardPage() {
           <Button
             variant="teal"
             size="lg"
-            disabled={!selectedOptionId}
+            disabled={!selectedOptionId || alreadyVoted}
             loading={submitting}
             onClick={() => void handleStartProtectedVote()}
           >
             <ShieldCheckIcon size={18} />
-            Verify with ORIGIN
+            {alreadyVoted ? 'Already voted' : 'Vote with ORIGIN Wallet'}
           </Button>
           <p className="text-xs text-origin-muted">
-            You will confirm your choice with your passkey in{' '}
-            <a href={localOrigin('wallet')} className="inline-flex items-center gap-1 font-medium text-origin-cyan hover:underline">
+            You will confirm your choice with your fingerprint, face or screen lock in{' '}
+            <a href={siteOrigin('wallet')} className="inline-flex items-center gap-1 font-medium text-origin-cyan hover:underline">
               ORIGIN Wallet
               <ExternalLinkIcon size={12} />
             </a>

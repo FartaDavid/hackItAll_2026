@@ -1,5 +1,5 @@
+import { siteOrigin } from '@origin/ui'
 import { createApiClient } from '@origin/api-client'
-import { localOrigin } from '@origin/shared'
 
 export const isMock = import.meta.env.DEV && import.meta.env.VITE_API_MODE === 'mock'
 
@@ -7,7 +7,7 @@ const mockModule = isMock ? await import('@origin/api-client/mock') : null
 
 export const api = createApiClient(
   'democracy',
-  mockModule ? mockModule.createMockTransport('pending', { persist: true }) : undefined,
+  mockModule ? mockModule.createMockTransport('default', { persist: true }) : undefined,
 )
 
 export function resetDemocracyMock() {
@@ -15,9 +15,8 @@ export function resetDemocracyMock() {
 }
 
 export const ecosystemLinks = [
-  { label: 'Authority', href: localOrigin('authority') },
-  { label: 'Wallet', href: localOrigin('wallet') },
-  { label: 'Democracy', href: localOrigin('democracy'), current: true },
+  { label: 'Wallet', href: siteOrigin('wallet') },
+  { label: 'Democracy', href: siteOrigin('democracy'), current: true },
 ]
 
 export type PendingVote = {
@@ -59,6 +58,37 @@ export function readPendingVote(): PendingVote | null {
 export function clearPendingVote() {
   try {
     window.sessionStorage.removeItem(PENDING_VOTE_KEY)
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+const VOTED_KEY = 'origin_democracy_voted_v1'
+
+// The server also tells the page when this browser session voted. This marker covers a session that expired,
+// so the button stays off in the same browser. Poll IDs change on reset, which clears it.
+export function hasVotedLocally(pollId: string): boolean {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(VOTED_KEY) ?? '[]')
+    return Array.isArray(parsed) && parsed.includes(pollId)
+  } catch {
+    return false
+  }
+}
+
+export function markVotedLocally(pollId: string) {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(VOTED_KEY) ?? '[]')
+    const known = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+    window.localStorage.setItem(VOTED_KEY, JSON.stringify([pollId, ...known.filter(id => id !== pollId)].slice(0, 20)))
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function forgetLocalVotes() {
+  try {
+    window.localStorage.removeItem(VOTED_KEY)
   } catch {
     // Ignore storage unavailability
   }

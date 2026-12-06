@@ -362,15 +362,22 @@ export function ConfirmDialog({
   const titleId = useId()
   const cancelRef = useRef<HTMLButtonElement>(null)
 
+  const latest = useRef({ loading, onCancel })
+  latest.current = { loading, onCancel }
+
+  // Focus moves to Cancel once, when the dialog opens, and never again while it stays open.
+  useEffect(() => {
+    if (open) cancelRef.current?.focus()
+  }, [open])
+
   useEffect(() => {
     if (!open) return
-    cancelRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !loading) onCancel()
+      if (event.key === 'Escape' && !latest.current.loading) latest.current.onCancel()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, loading, onCancel])
+  }, [open])
 
   if (!open) return null
 

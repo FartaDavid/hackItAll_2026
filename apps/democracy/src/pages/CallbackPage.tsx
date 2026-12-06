@@ -14,7 +14,7 @@ import {
   XCircleIcon,
   describeError,
 } from '@origin/ui'
-import { api, clearPendingVote, readPendingVote } from '../api.js'
+import { api, clearPendingVote, markVotedLocally, readPendingVote } from '../api.js'
 
 type CallbackState =
   | { kind: 'submitting'; optionLabel?: string }
@@ -105,6 +105,7 @@ export function CallbackPage() {
         })
         clearPendingVote()
         if (receipt.status === 'accepted') {
+          markVotedLocally(pending.pollId)
           setState({ kind: 'accepted', optionLabel: pending.optionLabel })
         } else if (receipt.status === 'declined') {
           setState({ kind: 'declined', optionLabel: pending.optionLabel })
@@ -123,6 +124,7 @@ export function CallbackPage() {
           if (err.code === 'CODE_EXPIRED' || err.code === 'REQUEST_EXPIRED') {
             setState({ kind: 'expired', code: err.code, message: info.message })
           } else {
+            if (err.code === 'DUPLICATE_VOTE') markVotedLocally(pending.pollId)
             setState({ kind: 'rejected', code: err.code, message: info.message, requestId: info.requestId })
           }
           return
@@ -133,6 +135,7 @@ export function CallbackPage() {
           const recovered = await api.request('verificationResult', { params: { requestId: pending.requestId } })
           if (recovered.status === 'accepted') {
             clearPendingVote()
+            markVotedLocally(pending.pollId)
             setState({ kind: 'accepted', optionLabel: pending.optionLabel })
           } else if (recovered.status === 'rejected') {
             clearPendingVote()
@@ -165,14 +168,13 @@ export function CallbackPage() {
   return (
     <div className="mx-auto max-w-xl py-6">
       {state.kind === 'submitting' && (
-        <LoadingState label="Redeeming one-time ORIGIN authorization code and committing ballot…" />
+        <LoadingState label="Counting your vote…" />
       )}
 
       {state.kind === 'accepted' && (
         <Card
           accent="green"
-          title="Verified human vote counted"
-          subtitle="Your protected ballot was committed atomically in the ORIGIN Democracy ledger."
+          title="Your vote was counted"
           badge={<StatusBadge tone="success">Accepted</StatusBadge>}
         >
           <div className="flex items-start gap-3.5 rounded-xl border border-origin-green/40 bg-origin-green/10 p-4">
@@ -183,7 +185,7 @@ export function CallbackPage() {
                 <span className="text-origin-green">{state.optionLabel ?? 'Your selected option'}</span>
               </p>
               <p className="mt-1 text-origin-muted">
-                The single-use authorization code has been consumed. ORIGIN Democracy did not receive your Human Pass, name, or authenticator metadata.
+                ORIGIN Democracy received only a one-time code. It never saw your passkey or fingerprint.
               </p>
             </div>
           </div>

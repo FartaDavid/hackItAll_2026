@@ -1,6 +1,5 @@
+import { siteOrigin } from '@origin/ui'
 import { createApiClient } from '@origin/api-client'
-import { localOrigin } from '@origin/shared'
-import type { MockScenario } from '@origin/api-client/mock'
 
 export const isMock = import.meta.env.DEV && import.meta.env.VITE_API_MODE === 'mock'
 
@@ -8,55 +7,19 @@ const mockModule = isMock ? await import('@origin/api-client/mock') : null
 
 export const api = createApiClient(
   'wallet',
-  mockModule ? mockModule.createMockTransport('approved', { persist: true }) : undefined,
+  mockModule ? mockModule.createMockTransport('default', { persist: true }) : undefined,
 )
-
-export function setWalletMockScenario(scenario: MockScenario) {
-  mockModule?.setBrowserMockWalletScenario(scenario)
-}
 
 export function resetWalletMock() {
   mockModule?.resetBrowserMockState('wallet')
 }
 
 export const ecosystemLinks = [
-  { label: 'Authority', href: localOrigin('authority') },
-  { label: 'Wallet', href: localOrigin('wallet'), current: true },
-  { label: 'Democracy', href: localOrigin('democracy') },
+  { label: 'Wallet', href: siteOrigin('wallet'), current: true },
+  { label: 'Democracy', href: siteOrigin('democracy') },
 ]
 
-const ENROLLMENT_TOKEN_KEY = 'origin_wallet_enrollment_token_v1'
 const PENDING_REQUEST_KEY = 'origin_wallet_pending_request_v1'
-
-export function saveEnrollmentToken(enrollmentId: string, token: string) {
-  try {
-    window.sessionStorage.setItem(ENROLLMENT_TOKEN_KEY, JSON.stringify({ enrollmentId, token }))
-  } catch {
-    // Ignore storage unavailability
-  }
-}
-
-export function readEnrollmentToken(enrollmentId: string): string | null {
-  try {
-    const raw = window.sessionStorage.getItem(ENROLLMENT_TOKEN_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as { enrollmentId?: string; token?: string }
-    if (parsed.enrollmentId === enrollmentId && typeof parsed.token === 'string') {
-      return parsed.token
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-export function clearEnrollmentToken() {
-  try {
-    window.sessionStorage.removeItem(ENROLLMENT_TOKEN_KEY)
-  } catch {
-    // Ignore storage unavailability
-  }
-}
 
 export function savePendingRequestId(requestId: string) {
   try {
@@ -83,6 +46,27 @@ export function clearPendingRequestId() {
 }
 
 export function clearAllWalletTabStorage() {
-  clearEnrollmentToken()
   clearPendingRequestId()
+}
+
+const KNOWN_KEY = 'origin_wallet_known_v1'
+
+// Credential IDs are public identifiers, not secrets. Remembering them lets "Create" notice a wallet this browser
+// already has and sign in instead. The list is small because browsers limit how many IDs they accept.
+export function knownCredentials(): string[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(KNOWN_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string').slice(0, 4) : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberCredential(id: string) {
+  try {
+    const next = [id, ...knownCredentials().filter(known => known !== id)].slice(0, 4)
+    window.localStorage.setItem(KNOWN_KEY, JSON.stringify(next))
+  } catch {
+    // Ignore storage unavailability
+  }
 }

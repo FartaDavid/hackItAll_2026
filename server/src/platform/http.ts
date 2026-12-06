@@ -1,13 +1,13 @@
 import type { Request, Response, Router } from 'express'
 import { routes } from '@origin/shared'
 import type { AppName, RouteArguments, RouteDefinition, RouteId, RouteOutput } from '@origin/shared'
-import type { Config, IssuerKeys } from './config.js'
+import type { Config } from './config.js'
 import type { Clock, Database } from './database.js'
 import { ApiError } from './errors.js'
 import { checkCsrf, createSessions, requireAccess } from './sessions.js'
 import type { Session } from './sessions.js'
 
-export type Services = { config: Config; issuer: IssuerKeys; db: Database; now: Clock }
+export type Services = { config: Config; db: Database; now: Clock }
 export type Context = Services & {
   app: AppName
   session: Session | undefined

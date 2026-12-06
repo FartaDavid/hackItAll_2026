@@ -84,7 +84,7 @@ export function createSessions(db: Database, config: Config, now: Clock) {
     const row = find.get(app, digestToken(token)) as SessionRow | undefined
     const time = now()
     if (!row || row.revoked_at !== null || row.expires_at <= time || row.disabled_at !== null) return
-    if (row.admin_id && (!row.admin_role || (app === 'authority' && row.admin_role !== 'admin'))) return
+    if (row.admin_id && !row.admin_role) return
     const idle = row.admin_id ? 15 * 60 : 30 * 60
     if (time - row.last_seen_at >= idle) return
     if (time - row.last_seen_at >= 60) touch.run(time, row.id, time - 60)
@@ -104,7 +104,7 @@ export function createSessions(db: Database, config: Config, now: Clock) {
     if (adminId) {
       const row = db.prepare('SELECT role FROM admins WHERE id = ? AND disabled_at IS NULL').get(adminId) as
         { role: 'admin' | 'operator' } | undefined
-      if (!row || app === 'wallet' || (app === 'authority' && row.role !== 'admin')) {
+      if (!row || app === 'wallet') {
         throw new ApiError('FORBIDDEN', 'This account cannot sign in here.')
       }
       principal = row.role
@@ -121,6 +121,9 @@ export function createSessions(db: Database, config: Config, now: Clock) {
     }
     if (app === 'wallet') {
       db.prepare('UPDATE webauthn_challenges SET claimed_at = ? WHERE session_id = ? AND claimed_at IS NULL')
+        .run(time, session.id)
+      // A device link made on this session stops working when the person signs out here.
+      db.prepare('UPDATE device_links SET consumed_at = ? WHERE created_session_id = ? AND consumed_at IS NULL')
         .run(time, session.id)
     }
     if (app === 'democracy') {

@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import Sqlite from 'better-sqlite3'
 
@@ -20,19 +20,42 @@ export function openDatabase(path: string): Database {
   }
 }
 
-export function migrate(db: Database) {
-  const directory = new URL('../../migrations/', import.meta.url)
+export function migrate(db: Database, directory = new URL('../../migrations/', import.meta.url)) {
   const files = readdirSync(directory).filter(name => /^\d{3}_[a-z0-9_]+\.sql$/.test(name)).sort()
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY) STRICT')
   const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE name = ?')
   const mark = db.prepare('INSERT INTO schema_migrations (name) VALUES (?)')
-  db.transaction(() => {
-    for (const name of files) {
-      if (applied.get(name)) continue
-      db.exec(readFileSync(new URL(name, directory), 'utf8'))
-      mark.run(name)
+  backupBeforeMigrating(db, files.filter(name => !applied.get(name)))
+  for (const name of files) {
+    if (applied.get(name)) continue
+    const sql = readFileSync(new URL(name, directory), 'utf8')
+    // SQLite changes a table that other tables point at by building a new one, copying, dropping and renaming, which
+    // only works with foreign keys off. A file that starts with this marker gets that, then a full foreign key check
+    // before it commits. Each migration is atomic on its own.
+    const rebuilds = /^--\s*foreign-keys:\s*off\b/m.test(sql.slice(0, 300))
+    if (rebuilds) db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(sql)
+        mark.run(name)
+        if (rebuilds && (db.pragma('foreign_key_check') as unknown[]).length) throw new Error(`Migration ${name} left broken foreign keys`)
+      }).immediate()
+    } finally {
+      if (rebuilds) db.pragma('foreign_keys = ON')
     }
-  }).immediate()
+  }
+}
+
+// Upgrading an existing database can drop data, so keep a full copy next to it first.
+// A fresh database (nothing applied yet) and an in-memory database need no copy.
+function backupBeforeMigrating(db: Database, pending: string[]) {
+  if (!pending.length || db.memory || !db.name) return
+  if (!(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get() as { count: number }).count) return
+  const target = `${db.name}.before-${pending[0].replace(/\.sql$/, '')}.bak`
+  if (existsSync(target)) return
+  db.prepare('VACUUM INTO ?').run(target)
+  chmodSync(target, 0o600)
+  console.log(`Backed up the database to ${target} before applying ${pending.join(', ')}.`)
 }
 
 const voterKeyCheck = (key: Buffer) => createHmac('sha256', key).update('origin-demo-key-check-v1').digest()
@@ -65,14 +88,6 @@ export function createRound(db: Database, key: Buffer, time: number) {
 export function seedLocal(db: Database, key: Buffer, now = unixNow()) {
   db.transaction(() => {
     assertVoterKey(db, key)
-    const seat = db.prepare(`
-      INSERT INTO demo_participant_roster (id, seat_code, display_label, created_at)
-      VALUES (?, ?, ?, ?) ON CONFLICT(seat_code) DO NOTHING
-    `)
-    for (let index = 1; index <= 12; index++) {
-      const number = String(index).padStart(2, '0')
-      seat.run(randomUUID(), `JURY-${number}`, `Jury seat ${number}`, now)
-    }
     const rounds = db.prepare('SELECT 1 FROM demo_rounds LIMIT 1').get()
     if (!rounds) createRound(db, key, now)
   }).immediate()

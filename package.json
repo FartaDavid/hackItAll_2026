@@ -13,7 +13,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:mock": "node scripts/dev-mock.mjs",
-    "dev:authority": "npm run dev -w @origin/authority",
+    "demo:lan": "node scripts/lan-demo.mjs",
+    "demo:public": "node scripts/public-demo.mjs",
     "dev:wallet": "npm run dev -w @origin/wallet",
     "dev:democracy": "npm run dev -w @origin/democracy",
     "dev:server": "node --watch --import tsx --conditions=development server/src/index.ts",
@@ -23,7 +24,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build": "npm run build -w @origin/shared && npm run build -w @origin/server && npm run build -w @origin/authority && npm run build -w @origin/wallet && npm run build -w @origin/democracy",
+    "build": "npm run build -w @origin/shared && npm run build -w @origin/server && npm run build -w @origin/wallet && npm run build -w @origin/democracy",
     "start": "node server/dist/index.js"
   },
   "devDependencies": {

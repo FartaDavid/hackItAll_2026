@@ -1,10 +1,10 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { emitKeypressEvents } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { passwordSchema, usernameSchema } from '@origin/shared'
-import { envPath, loadIssuerKeys, loadLocalEnvironment, readConfig, root } from './platform/config.js'
+import { envPath, loadLocalEnvironment, readConfig, root } from './platform/config.js'
 import { assertVoterKey, migrate, openDatabase, seedLocal, unixNow } from './platform/database.js'
 import { hashAdminPassword } from './platform/passwords.js'
 
@@ -21,21 +21,6 @@ function ensureLocalEnvironment() {
   if (existsSync(envPath)) return
   const template = readFileSync(resolve(root, '.env.example'), 'utf8')
   writeNewFile(envPath, template.replace(/^VOTER_HMAC_KEY=$/m, `VOTER_HMAC_KEY=${randomBytes(32).toString('base64url')}`))
-}
-
-function ensureLocalKeys(config: ReturnType<typeof readConfig>) {
-  if (!existsSync(config.privateKeyPath)) {
-    if (existsSync(config.publicJwksPath)) throw new Error('Restore the private key for the existing issuer JWKS before running setup')
-    const { privateKey } = generateKeyPairSync('ed25519')
-    writeNewFile(config.privateKeyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }).toString())
-  }
-  if (!existsSync(config.publicJwksPath)) {
-    const privateKey = createPrivateKey(readFileSync(config.privateKeyPath))
-    const publicKey = createPublicKey(privateKey).export({ format: 'jwk' })
-    writeNewFile(config.publicJwksPath, JSON.stringify({
-      keys: [{ ...publicKey, kid: config.signingKid, alg: 'Ed25519', use: 'sig' }],
-    }, null, 2) + '\n')
-  }
 }
 
 function readPassword(prompt: string): Promise<string> {
@@ -78,11 +63,7 @@ async function main() {
   if (command === 'setup') ensureLocalEnvironment()
   loadLocalEnvironment()
   const config = readConfig(process.env)
-  if (command === 'setup') {
-    if (config.environment === 'production') throw new Error('Use db:migrate with provisioned keys in production')
-    ensureLocalKeys(config)
-  }
-  loadIssuerKeys(config)
+  if (command === 'setup' && config.environment === 'production') throw new Error('Use db:migrate in production')
   const db = openDatabase(config.databasePath)
   try {
     migrate(db)
@@ -91,6 +72,8 @@ async function main() {
       seedLocal(db, config.voterKey)
       console.log('Local configuration, database and demo seed are ready.')
     } else if (command === 'migrate') {
+      // A deployment needs one open voting round. Nothing changes when it already has one.
+      seedLocal(db, config.voterKey)
       console.log('Database migrations are up to date.')
     } else if (command === 'admin') {
       const { values } = parseArgs({ args, options: { username: { type: 'string' }, role: { type: 'string' } } })

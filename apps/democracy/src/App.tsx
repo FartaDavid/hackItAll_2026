@@ -25,6 +25,7 @@ export function App() {
 
   useEffect(() => {
     void loadSession()
+    return api.onSessionLost(() => void loadSession())
   }, [])
 
   async function handleLogout() {
@@ -35,7 +36,7 @@ export function App() {
       setSession(await api.getSession())
     } catch {
       clearPendingVote()
-      setSession(null)
+      await loadSession()
     } finally {
       setLoggingOut(false)
     }

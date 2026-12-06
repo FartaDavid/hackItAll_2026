@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url)
 const vite = resolve(dirname(require.resolve('vite/package.json')), 'bin/vite.js')
 const children = [
   spawn(process.execPath, ['--watch', '--import', 'tsx', '--conditions=development', 'server/src/index.ts'], { stdio: 'inherit' }),
-  ...['authority', 'wallet', 'democracy'].map(app => spawn(process.execPath, [vite], {
+  ...['wallet', 'democracy'].map(app => spawn(process.execPath, [vite], {
     cwd: resolve('apps', app), stdio: 'inherit',
   })),
 ]

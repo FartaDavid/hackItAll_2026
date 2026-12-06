@@ -1,17 +1,17 @@
 import { z } from 'zod'
 import {
-  appNames, count, empty, enrollmentToken, idSchema, passwordSchema, secret32, sessionSchema, unixSeconds, usernameSchema,
+  appNames, empty, idSchema, passwordSchema, secret32, sessionSchema, usernameSchema,
 } from './platform.js'
 import type { AppName, ErrorCode } from './platform.js'
 import {
-  authenticationProof, creationOptions, enrollment, enrollmentDecision, enrollmentStatus, list, optionKey, passStatus,
-  redirect, registrationProof, requestOptions, result, rosterSeat, round, run, runCount, verificationRequest, walletStatus,
+  authenticationProof, creationOptions, deviceLink, joinProof, joinRequest, knownCredentials, linkCode, linkPreview, redirect,
+  registrationMethod, registrationProof, requestOptions, result, round, verificationRequest, walletProfile,
 } from './schemas.js'
 
-export type Access = 'public' | 'session' | 'anonymous' | 'wallet' | 'admin' | 'operator+'
+export type Access = 'public' | 'session' | 'anonymous' | 'wallet' | 'operator+'
 export type RouteDefinition = {
   apps: readonly AppName[]
-  owner: 'platform' | 'D1' | 'D2' | 'D3'
+  owner: 'platform' | 'D2' | 'D3'
   method: 'GET' | 'POST'
   path: string
   access: Access
@@ -25,19 +25,17 @@ const post = <T extends z.ZodType, U extends z.ZodType>(body: T, output: U, stat
   ({ method: 'POST', input: z.strictObject({ body }), output, statuses } as const)
 const requestId = z.strictObject({ requestId: idSchema })
 const challengeErrors = ['CHALLENGE_USED', 'CHALLENGE_EXPIRED', 'WEBAUTHN_FAILED'] as const
-const passErrors = ['PASS_REQUIRED', 'PASS_INVALID', 'PASS_EXPIRED', 'PASS_REVOKED'] as const
 const requestErrors = ['NOT_FOUND', 'REQUEST_EXPIRED', 'REQUEST_CLOSED'] as const
-const enrollmentErrors = ['ENROLLMENT_TOKEN_INVALID', 'ENROLLMENT_EXPIRED', 'ENROLLMENT_CLOSED'] as const
 
 export const routes = {
   session: { ...get(sessionSchema), apps: appNames, owner: 'platform', path: '/session', access: 'public', errors: [] },
   logout: { ...post(empty, z.undefined(), [204]), apps: appNames, owner: 'platform', path: '/session/logout', access: 'session', errors: [] },
   adminLogin: {
     ...post(z.strictObject({ username: usernameSchema, password: passwordSchema }), sessionSchema),
-    apps: ['authority', 'democracy'], owner: 'D1', path: '/admin/login', access: 'anonymous', errors: ['BAD_LOGIN'],
+    apps: ['democracy'], owner: 'D3', path: '/admin/login', access: 'anonymous', errors: ['BAD_LOGIN', 'RATE_LIMITED'],
   },
   registerOptions: {
-    ...post(empty, creationOptions), apps: ['wallet'], owner: 'D2',
+    ...post(z.strictObject({ method: registrationMethod.default('device'), known: knownCredentials.default([]) }), creationOptions), apps: ['wallet'], owner: 'D2',
     path: '/webauthn/register/options', access: 'anonymous', errors: [],
   },
   registerVerify: {
@@ -52,46 +50,50 @@ export const routes = {
     ...post(authenticationProof, sessionSchema), apps: ['wallet'], owner: 'D2',
     path: '/webauthn/login/verify', access: 'anonymous', errors: challengeErrors,
   },
-  createEnrollment: {
-    ...post(z.strictObject({ replaceEnrollmentId: idSchema.optional() }), z.strictObject({ enrollment, token: enrollmentToken }), [201]),
-    apps: ['wallet'], owner: 'D1', path: '/enrollments', access: 'wallet',
-    errors: ['ENROLLMENT_PENDING', 'ENROLLMENT_CLOSED', 'DUPLICATE_ENROLLMENT'],
+  walletProfile: {
+    ...get(walletProfile), apps: ['wallet'], owner: 'D2', path: '/profile', access: 'wallet', errors: [],
   },
-  walletStatus: {
-    ...get(walletStatus), apps: ['wallet'], owner: 'D1', path: '/status', access: 'wallet', errors: [],
+  // Add another device to the same wallet. The signed-in device proves it is in the person's hands with a fresh
+  // fingerprint check, receives a short-lived link, and the new device opens it and creates its own passkey.
+  linkOptions: {
+    ...post(empty, requestOptions), apps: ['wallet'], owner: 'D2', path: '/devices/link/options', access: 'wallet', errors: [],
   },
-  enrollments: {
-    ...get(list(enrollment)), input: z.strictObject({ query: z.strictObject({ status: enrollmentStatus.default('pending') }).default({ status: 'pending' }) }),
-    apps: ['authority'], owner: 'D1', path: '/enrollments', access: 'admin', errors: [],
+  linkCreate: {
+    ...post(authenticationProof, deviceLink, [201]), apps: ['wallet'], owner: 'D2', path: '/devices/link', access: 'wallet',
+    errors: [...challengeErrors, 'DEVICE_LIMIT'],
   },
-  resolveEnrollment: {
-    ...post(z.strictObject({ token: enrollmentToken }), enrollment), apps: ['authority'], owner: 'D1',
-    path: '/enrollments/resolve', access: 'admin', errors: enrollmentErrors,
+  linkCancel: {
+    ...post(empty, z.undefined(), [204]), apps: ['wallet'], owner: 'D2', path: '/devices/link/cancel', access: 'wallet', errors: [],
   },
-  decideEnrollment: {
-    ...post(enrollmentDecision, z.strictObject({ enrollment, passId: idSchema.nullable() })),
-    input: z.strictObject({ params: z.strictObject({ enrollmentId: idSchema }), body: enrollmentDecision }),
-    apps: ['authority'], owner: 'D1', path: '/enrollments/:enrollmentId/decision', access: 'admin',
-    errors: [...enrollmentErrors, 'NOT_FOUND', 'DUPLICATE_ENROLLMENT'],
+  // The new device reads who it is joining before it creates a passkey.
+  linkPreview: {
+    ...post(linkCode, linkPreview), apps: ['wallet'], owner: 'D2', path: '/devices/link/preview', access: 'session',
+    errors: ['LINK_INVALID', 'LINK_EXPIRED'],
   },
-  roster: {
-    ...get(list(rosterSeat)), apps: ['authority'], owner: 'D1', path: '/roster', access: 'admin', errors: [],
+  joinOptions: {
+    ...post(joinRequest, creationOptions), apps: ['wallet'], owner: 'D2', path: '/devices/join/options', access: 'anonymous',
+    errors: ['LINK_INVALID', 'LINK_EXPIRED', 'DEVICE_LIMIT'],
   },
-  passes: {
-    ...get(list(z.strictObject({ id: idSchema, seatCode: z.string(), status: passStatus, expiresAt: unixSeconds }))),
-    apps: ['authority'], owner: 'D1', path: '/passes', access: 'admin', errors: [],
+  joinVerify: {
+    ...post(joinProof, sessionSchema, [201]), apps: ['wallet'], owner: 'D2', path: '/devices/join/verify', access: 'anonymous',
+    errors: [...challengeErrors, 'CREDENTIAL_EXISTS', 'LINK_INVALID', 'LINK_EXPIRED', 'DEVICE_LIMIT'],
   },
-  revokePass: {
-    ...post(empty, z.strictObject({ id: idSchema, status: z.literal('revoked') })),
-    input: z.strictObject({
-      params: z.strictObject({ passId: idSchema }),
-      body: z.strictObject({ reason: z.enum(['enrollment_error', 'holder_request', 'demo_end']) }),
-    }),
-    apps: ['authority'], owner: 'D1', path: '/passes/:passId/revoke', access: 'admin', errors: ['NOT_FOUND'],
+  // Sign-in options limited to the passkeys of the link's wallet, so a device that holds several ORIGIN passkeys is
+  // only offered the right one.
+  joinExistingOptions: {
+    ...post(linkCode, requestOptions), apps: ['wallet'], owner: 'D2', path: '/devices/join/existing/options', access: 'anonymous',
+    errors: ['LINK_INVALID', 'LINK_EXPIRED'],
+  },
+  // A device whose passkey is already in the wallet (Apple Passwords or Google Password Manager synced it) joins by
+  // signing in with that passkey. The link proves the person meant to add this device, so it is spent and recorded.
+  joinWithExisting: {
+    ...post(linkCode.extend({ challengeId: idSchema, response: authenticationProof.shape.response }), sessionSchema, [201]),
+    apps: ['wallet'], owner: 'D2', path: '/devices/join/existing', access: 'anonymous',
+    errors: [...challengeErrors, 'LINK_INVALID', 'LINK_EXPIRED', 'WALLET_MISMATCH'],
   },
   createVerification: {
     ...post(z.strictObject({ pollId: idSchema, optionId: idSchema }), redirect.extend({ requestId: idSchema, state: secret32 }), [201]),
-    apps: ['democracy'], owner: 'D3', path: '/verifications', access: 'session', errors: ['NOT_FOUND', 'OPTION_INVALID', 'POLL_CLOSED'],
+    apps: ['democracy'], owner: 'D3', path: '/verifications', access: 'session', errors: ['NOT_FOUND', 'OPTION_INVALID', 'POLL_CLOSED', 'DUPLICATE_VOTE'],
   },
   verificationRequest: {
     ...get(verificationRequest), input: z.strictObject({ params: requestId }),
@@ -103,50 +105,28 @@ export const routes = {
   },
   verificationOptions: {
     ...post(empty, requestOptions), input: z.strictObject({ params: requestId, body: empty }),
-    apps: ['wallet'], owner: 'D2', path: '/verifications/:requestId/options', access: 'wallet', errors: [...requestErrors, ...passErrors],
+    apps: ['wallet'], owner: 'D2', path: '/verifications/:requestId/options', access: 'wallet', errors: [...requestErrors, 'DUPLICATE_VOTE'],
   },
   authorizeVerification: {
     ...post(authenticationProof, redirect), input: z.strictObject({ params: requestId, body: authenticationProof }),
     apps: ['wallet'], owner: 'D2', path: '/verifications/:requestId/authorize', access: 'wallet',
-    errors: [...challengeErrors, 'REQUEST_EXPIRED', 'REQUEST_CLOSED', 'POLL_CLOSED', ...passErrors],
+    errors: [...challengeErrors, 'REQUEST_EXPIRED', 'REQUEST_CLOSED', 'POLL_CLOSED', 'DUPLICATE_VOTE'],
   },
   completeVote: {
     ...post(z.union([z.strictObject({ code: secret32, state: secret32 }), empty]), result, [201]),
     apps: ['democracy'], owner: 'D3', path: '/votes/complete', access: 'session',
-    errors: ['AUTHORIZATION_REQUIRED', 'CODE_INVALID', 'STATE_MISMATCH', 'CODE_EXPIRED', 'CODE_USED', 'REQUEST_EXPIRED', 'REQUEST_CLOSED', 'POLL_CLOSED', 'DUPLICATE_VOTE', ...passErrors],
+    errors: ['AUTHORIZATION_REQUIRED', 'CODE_INVALID', 'STATE_MISMATCH', 'CODE_EXPIRED', 'CODE_USED', 'REQUEST_EXPIRED', 'REQUEST_CLOSED', 'POLL_CLOSED', 'DUPLICATE_VOTE'],
   },
   verificationResult: {
     ...get(result), input: z.strictObject({ params: requestId }),
     apps: ['democracy'], owner: 'D3', path: '/verifications/:requestId/result', access: 'session', errors: ['NOT_FOUND'],
   },
   polls: {
-    ...get(round), apps: ['democracy'], owner: 'D3', path: '/polls', access: 'public', errors: [],
+    ...get(round), apps: ['democracy'], owner: 'D3', path: '/polls', access: 'public', errors: ['NOT_FOUND'],
   },
-  startRun: {
-    ...post(z.discriminatedUnion('scenario', [
-      z.strictObject({ scenario: z.literal('bulk_votes'), count: runCount, optionKey }),
-      z.strictObject({ scenario: z.literal('credential_checks') }),
-    ]), run, [202]),
-    apps: ['democracy'], owner: 'D3', path: '/simulation/runs', access: 'operator+', errors: ['RUN_IN_PROGRESS', 'POLL_CLOSED', 'DEMO_DISABLED'],
-  },
-  runs: { ...get(list(run)), apps: ['democracy'], owner: 'D3', path: '/simulation/runs', access: 'public', errors: [] },
   reset: {
     ...post(z.strictObject({ roundId: idSchema, confirm: z.literal(true) }), z.strictObject({ roundId: idSchema }), [201]),
-    apps: ['democracy'], owner: 'D3', path: '/demo/reset', access: 'operator+', errors: ['RUN_IN_PROGRESS', 'POLL_CLOSED', 'DEMO_DISABLED'],
-  },
-  stats: {
-    ...get(z.strictObject({ pending: count, approved: count, rejected: count, expired: count, validPasses: count, revokedPasses: count })),
-    apps: ['authority'], owner: 'D1', path: '/stats', access: 'admin', errors: [],
-  },
-  audit: {
-    ...get(list(z.strictObject({
-      id: idSchema, event: z.string(), actorAdminId: idSchema.nullable(), targetId: idSchema.nullable(),
-      outcome: z.string(), createdAt: unixSeconds,
-    }))),
-    input: z.strictObject({
-      query: z.strictObject({ limit: z.string().regex(/^(?:[1-9]|[1-4][0-9]|50)$/).default('20') }).default({ limit: '20' }),
-    }),
-    apps: ['authority'], owner: 'D1', path: '/audit', access: 'admin', errors: [],
+    apps: ['democracy'], owner: 'D3', path: '/demo/reset', access: 'operator+', errors: ['POLL_CLOSED', 'DEMO_DISABLED'],
   },
 } as const satisfies Record<string, RouteDefinition>
 

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Route, Routes, useLocation, useNavigate } from 'react-router'
 import type { SessionView } from '@origin/shared'
-import type { MockScenario } from '@origin/api-client/mock'
 import { AppChrome, Button, ErrorDisplay, LoadingState } from '@origin/ui'
 import {
   api,
@@ -9,25 +8,15 @@ import {
   ecosystemLinks,
   isMock,
   resetWalletMock,
-  saveEnrollmentToken,
-  setWalletMockScenario,
 } from './api.js'
 import { HomePage } from './pages/HomePage.js'
+import { LinkPage } from './pages/LinkPage.js'
 import { VerifyPage } from './pages/VerifyPage.js'
-
-const mockScenarios: { id: MockScenario; label: string }[] = [
-  { id: 'pending', label: 'Pending QR' },
-  { id: 'approved', label: 'Valid Pass' },
-  { id: 'rejected', label: 'Rejected' },
-  { id: 'expired', label: 'Expired' },
-  { id: 'revoked', label: 'Revoked' },
-]
 
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null)
   const [bootError, setBootError] = useState<unknown>(null)
   const [loggingOut, setLoggingOut] = useState(false)
-  const [viewKey, setViewKey] = useState(0)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -42,6 +31,8 @@ export function App() {
 
   useEffect(() => {
     void loadSession()
+    // When the server stops accepting this session (it expired, or was signed out elsewhere), show the real state.
+    return api.onSessionLost(() => void loadSession())
   }, [])
 
   async function handleLogout() {
@@ -53,19 +44,10 @@ export function App() {
       navigate('/', { replace: true })
     } catch {
       clearAllWalletTabStorage()
-      setSession(null)
+      await loadSession()
     } finally {
       setLoggingOut(false)
     }
-  }
-
-  async function switchMockScenario(scenario: MockScenario) {
-    setWalletMockScenario(scenario)
-    if (scenario === 'pending') {
-      saveEnrollmentToken('en_live_1', 'A'.repeat(22))
-    }
-    setSession(await api.getSession())
-    setViewKey(k => k + 1)
   }
 
   const isSignedIn = session?.principal === 'wallet'
@@ -85,17 +67,6 @@ export function App() {
       mockSlot={
         isMock ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-origin-amber/90">Preview state:</span>
-            {mockScenarios.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => void switchMockScenario(item.id)}
-                className="rounded border border-origin-amber/40 px-2 py-0.5 text-[11px] font-medium hover:bg-origin-amber/20 cursor-pointer"
-              >
-                {item.label}
-              </button>
-            ))}
             <button
               type="button"
               onClick={() => {
@@ -117,9 +88,10 @@ export function App() {
       ) : !session ? (
         <LoadingState label="Opening Wallet session…" />
       ) : (
-        <Routes key={viewKey}>
+        <Routes>
           <Route path="/" element={<HomePage session={session} onSessionChange={setSession} />} />
           <Route path="/verify" element={<VerifyPage session={session} onSessionChange={setSession} />} />
+          <Route path="/link" element={<LinkPage session={session} onSessionChange={setSession} />} />
           <Route
             path="*"
             element={

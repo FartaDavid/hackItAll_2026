@@ -41,49 +41,31 @@ export function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(value)
 }
 
-export function extractEnrollmentToken(raw: string): string {
-  const trimmed = raw.trim()
-  if (trimmed.startsWith('ORIGIN-ENROLL-1:')) {
-    return trimmed.slice('ORIGIN-ENROLL-1:'.length).trim()
-  }
-  return trimmed
-}
-
-export function formatEnrollmentQr(token: string): string {
-  return `ORIGIN-ENROLL-1:${token}`
-}
-
 const errorMessages: Record<string, string> = {
   INVALID_INPUT: 'Please check the entered information and try again.',
   STATE_MISMATCH: 'The verification state did not match this browser tab. Start a fresh vote from Democracy.',
   OPTION_INVALID: 'The selected poll option is no longer valid.',
   SESSION_REQUIRED: 'Your browser session expired. Please sign in or reload and try again.',
   BAD_LOGIN: 'Invalid username or password.',
-  WEBAUTHN_FAILED: 'Passkey verification did not succeed. Please retry with your registered authenticator.',
-  AUTHORIZATION_REQUIRED: 'A verified ORIGIN authorization grant is required to vote in this poll.',
+  WEBAUTHN_FAILED: 'The biometric check did not succeed. Try again with the fingerprint, face or screen lock of the device that holds your passkey.',
+  AUTHORIZATION_REQUIRED: 'Confirm your vote with ORIGIN Wallet before it can be counted.',
   CODE_INVALID: 'This authorization code is invalid or does not belong to this browser session.',
   FORBIDDEN: 'Your current account does not have permission for this action.',
   CSRF_FAILED: 'Your security token refreshed. Please try the action again.',
   ORIGIN_DENIED: 'This request was rejected because of an unexpected origin.',
-  PASS_REQUIRED: 'You need an approved ORIGIN Human Pass before authorizing a protected vote.',
-  PASS_INVALID: 'Your Human Pass signature or binding could not be verified.',
-  PASS_EXPIRED: 'Your ORIGIN Human Pass has expired. Contact the demo operator for assistance.',
-  PASS_REVOKED: 'Your ORIGIN Human Pass has been revoked and can no longer authorize actions.',
   DEMO_DISABLED: 'Demo controls are disabled in this environment.',
+  LINK_INVALID: 'This link no longer works. Make a new one on the device that already has your wallet.',
+  LINK_EXPIRED: 'This link expired. Make a new one on the device that already has your wallet.',
+  WALLET_MISMATCH: 'This device already has a different ORIGIN wallet. Sign in to that one instead.',
+  DEVICE_LIMIT: 'This wallet already holds the most passkeys it can.',
   NOT_FOUND: 'The requested record could not be found.',
-  ENROLLMENT_TOKEN_INVALID: 'That enrollment code was not recognized. Check the code or scan a fresh QR.',
   CHALLENGE_USED: 'This authenticator challenge was already used. Start a fresh confirmation.',
-  ENROLLMENT_PENDING: 'An enrollment request is already pending for this Wallet.',
-  ENROLLMENT_CLOSED: 'This enrollment request has already been decided or replaced.',
-  DUPLICATE_ENROLLMENT: 'This roster seat or participant already has an issued Human Pass.',
-  CREDENTIAL_EXISTS: 'This passkey is already registered. Try signing in instead.',
+  CREDENTIAL_EXISTS: 'This passkey is already registered. Sign in instead.',
   REQUEST_CLOSED: 'This verification request has already been completed or declined.',
   CODE_USED: 'This one-time authorization code has already been redeemed.',
-  DUPLICATE_VOTE: 'This verified participant has already cast a ballot in the current poll.',
+  DUPLICATE_VOTE: 'This wallet has already voted in the current poll.',
   POLL_CLOSED: 'This voting round has closed. Reload to view the active poll.',
-  RUN_IN_PROGRESS: 'Another simulation run is currently executing. Wait for it to finish.',
   CHALLENGE_EXPIRED: 'The passkey prompt timed out. Please try again.',
-  ENROLLMENT_EXPIRED: 'This enrollment code has expired. Ask the participant to generate a new code.',
   REQUEST_EXPIRED: 'This verification request expired before completion. Start a fresh vote from Democracy.',
   CODE_EXPIRED: 'The one-time authorization code expired before redemption. Start a fresh vote.',
   RATE_LIMITED: 'Too many requests in a short window. Please wait a moment before trying again.',
@@ -102,30 +84,11 @@ export function describeError(error: unknown): { code?: string; message: string;
   return { message: 'Something went wrong. Please try again.' }
 }
 
-export function describeRejectionReason(reason: string | null): string {
-  switch (reason) {
-    case 'not_present':
-      return 'Physical presence was not confirmed'
-    case 'not_on_roster':
-      return 'Participant was not matched on the demo roster'
-    case 'other':
-      return 'Enrollment declined by authority verifier'
-    default:
-      return 'No reason recorded'
-  }
-}
-
-export function describeRevocationReason(reason: string): string {
-  switch (reason) {
-    case 'holder_request':
-      return 'Requested by pass holder'
-    case 'enrollment_error':
-      return 'Enrollment error'
-    case 'demo_end':
-      return 'Demo session concluded'
-    default:
-      return reason
-  }
+// Where the other site lives. The build sets this from WALLET_ORIGIN and DEMOCRACY_ORIGIN, so links between the
+// sites work on any address (a tunnel, a LAN name, a real domain), not only on the local *.localhost ports.
+export function siteOrigin(app: 'wallet' | 'democracy'): string {
+  const configured = app === 'wallet' ? import.meta.env.VITE_WALLET_ORIGIN : import.meta.env.VITE_DEMOCRACY_ORIGIN
+  return typeof configured === 'string' && configured ? configured : `http://${app}.localhost:${app === 'wallet' ? 5174 : 5175}`
 }
 
 export function validateRedirectUrl(url: string, expectedOrigin: string, expectedPath: string): string {

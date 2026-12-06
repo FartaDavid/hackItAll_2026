@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import supertest from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { apiPrefix, appNames, localOrigin } from '@origin/shared'
@@ -15,16 +15,13 @@ let db: Database
 let api: ReturnType<typeof supertest>
 let time: number
 const key = randomBytes(32)
-const issuer = generateKeyPairSync('ed25519')
 
 beforeEach(() => {
   time = 1796486400
   db = openDatabase(':memory:')
   migrate(db)
   const config = readConfig({ NODE_ENV: 'test', VOTER_HMAC_KEY: key.toString('base64url') })
-  api = supertest(createApp({ db, config, issuer: {
-    privateKey: issuer.privateKey, verificationKeys: new Map([['origin-demo-1', issuer.publicKey]]), kid: 'origin-demo-1',
-  }, now: () => time }))
+  api = supertest(createApp({ db, config, now: () => time }))
 })
 afterEach(() => db.close())
 
@@ -42,13 +39,13 @@ function logout(app: AppName, cookie: string, csrf: string, origin = localOrigin
 describe('database and credentials', () => {
   it('seeds repeatably and verifies keys against the existing round', () => {
     seedLocal(db, key, time)
-    const tables = ['demo_rounds', 'polls', 'poll_options', 'demo_participant_roster'] as const
+    const tables = ['demo_rounds', 'polls', 'poll_options'] as const
     const snapshot = () => tables.map(table => db.prepare(`SELECT * FROM ${table}`).all())
     const before = snapshot()
     migrate(db)
     seedLocal(db, key, time + 30)
     expect(snapshot()).toEqual(before)
-    expect(before.map(rows => rows.length)).toEqual([1, 2, 6, 12])
+    expect(before.map(rows => rows.length)).toEqual([1, 2, 6])
     expect(() => assertVoterKey(db, randomBytes(32))).toThrow('does not match')
     expect(db.pragma('foreign_key_check')).toEqual([])
   })
@@ -88,7 +85,7 @@ describe('live platform', () => {
 
   it('rejects origin and CSRF mismatches without revoking the current session', async () => {
     const wallet = await open('wallet')
-    await logout('wallet', wallet.cookie, wallet.csrf, localOrigin('authority')).expect(403)
+    await logout('wallet', wallet.cookie, wallet.csrf, localOrigin('democracy')).expect(403)
       .expect(res => expect(res.body.error.code).toBe('ORIGIN_DENIED'))
     await logout('wallet', wallet.cookie, 'A'.repeat(43)).expect(403)
       .expect(res => expect(res.body.error.code).toBe('CSRF_FAILED'))
@@ -97,8 +94,9 @@ describe('live platform', () => {
 
   it('rejects even a renamed cookie across applications and invalid proxy scopes', async () => {
     const wallet = await open('wallet')
-    await logout('authority', wallet.cookie.replace('origin-wallet=', 'origin-authority='), wallet.csrf).expect(401)
-    await api.get('/api/v1/wallet/session').set('X-Origin-App', 'authority').expect(403)
+    await logout('democracy', wallet.cookie.replace('origin-wallet=', 'origin-democracy='), wallet.csrf).expect(401)
+    await api.get('/api/v1/wallet/session').set('X-Origin-App', 'democracy').expect(403)
+    await api.get('/api/v1/authority/session').set('X-Origin-App', 'authority').expect(404)
   })
 
   it('expires idle and absolute sessions', async () => {
@@ -122,35 +120,37 @@ describe('live platform', () => {
   })
 
   it('rotates anonymous sessions and rechecks administrator scope', async () => {
-    const anonymous = await open('authority')
+    const anonymous = await open('democracy')
     db.prepare(`
       INSERT INTO admins (id, username, password_verifier, role, created_at)
       VALUES ('admin_1', 'demo-admin', 'fixture-verifier', 'admin', ?)
     `).run(time)
     const config = readConfig({ NODE_ENV: 'test', VOTER_HMAC_KEY: key.toString('base64url') })
     const sessions = createSessions(db, config, () => time)
-    const row = db.prepare("SELECT id, csrf_token FROM sessions WHERE app = 'authority'").get() as
+    const row = db.prepare("SELECT id, csrf_token FROM sessions WHERE app = 'democracy'").get() as
       { id: string; csrf_token: Buffer }
-    const rotated = sessions.rotate('authority', {
+    const rotated = sessions.rotate('democracy', {
       id: row.id, csrfToken: row.csrf_token, principal: 'anonymous', userId: null, adminId: null,
     }, { adminId: 'admin_1' })
     let token: string | undefined
     const response = { cookie: (name: string, value: string) => { token = `${name}=${value}` } } as Response
-    sessions.setCookie('authority', response, rotated.token)
+    sessions.setCookie('democracy', response, rotated.token)
     expect(rotated.view.principal).toBe('admin')
     expect(rotated.view.csrfToken).not.toBe(anonymous.csrf)
-    await logout('authority', anonymous.cookie, anonymous.csrf).expect(401)
-    await api.get('/api/v1/authority/session').set({ 'X-Origin-App': 'authority', Cookie: token! })
+    await logout('democracy', anonymous.cookie, anonymous.csrf).expect(401)
+    await api.get('/api/v1/democracy/session').set({ 'X-Origin-App': 'democracy', Cookie: token! })
       .expect(200).expect(res => expect(res.body.principal).toBe('admin'))
     db.prepare("UPDATE admins SET disabled_at = ? WHERE id = 'admin_1'").run(time)
-    await logout('authority', token!, rotated.view.csrfToken).expect(401)
+    await logout('democracy', token!, rotated.view.csrfToken).expect(401)
   })
 
   it('enforces principal requirements for feature routers', () => {
     const session = { id: 'sess_1', userId: null, adminId: null, csrfToken: Buffer.alloc(32) }
-    expect(() => requireAccess('admin', { ...session, principal: 'anonymous' })).toThrow(/cannot perform/)
-    expect(() => requireAccess('admin', { ...session, principal: 'operator' })).toThrow(/cannot perform/)
+    expect(() => requireAccess('operator+', { ...session, principal: 'anonymous' })).toThrow(/cannot perform/)
+    expect(() => requireAccess('operator+', { ...session, principal: 'wallet' })).toThrow(/cannot perform/)
+    expect(() => requireAccess('wallet', { ...session, principal: 'operator' })).toThrow(/cannot perform/)
     expect(() => requireAccess('operator+', { ...session, principal: 'operator' })).not.toThrow()
+    expect(() => requireAccess('operator+', { ...session, principal: 'admin' })).not.toThrow()
     expect(() => requireAccess('operator+')).toThrow(/Start a session/)
   })
 })

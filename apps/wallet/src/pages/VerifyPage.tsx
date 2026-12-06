@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { idSchema, localOrigin } from '@origin/shared'
+import { idSchema } from '@origin/shared'
 import type { RouteOutput, SessionView } from '@origin/shared'
 import { OriginApiError } from '@origin/api-client'
 import {
@@ -15,13 +15,16 @@ import {
   StatusBadge,
   VoteIcon,
   XCircleIcon,
+  usePageRestore,
   validateRedirectUrl,
+  siteOrigin,
 } from '@origin/ui'
 import {
   api,
   clearPendingRequestId,
   readPendingRequestId,
   savePendingRequestId,
+  rememberCredential,
 } from '../api.js'
 import { WebAuthnCancelledError, performAuthentication } from '../webauthn.js'
 
@@ -55,6 +58,7 @@ export function VerifyPage({
   const [cancelNotice, setCancelNotice] = useState<string | null>(null)
 
   const isSignedIn = session.principal === 'wallet'
+  usePageRestore(() => setActionBusy(null))
 
   useEffect(() => {
     const fromHash = extractRequestIdFromHash()
@@ -104,10 +108,11 @@ export function VerifyPage({
       const { challengeId, optionsJSON } = await api.request('loginOptions', { body: {} })
       const response = await performAuthentication(optionsJSON)
       const nextSession = await api.request('loginVerify', { body: { challengeId, response } })
+      rememberCredential(response.id)
       onSessionChange(nextSession)
     } catch (err) {
       if (err instanceof WebAuthnCancelledError) {
-        setCancelNotice('Passkey sign-in was cancelled. Sign in when you are ready to review the vote.')
+        setCancelNotice('The passkey prompt closed before sign-in finished. Sign in when you are ready to review the vote.')
       } else {
         setActionError(err)
       }
@@ -131,13 +136,13 @@ export function VerifyPage({
         params: { requestId },
         body: { challengeId, response },
       })
-      const expectedOrigin = requestData?.siteOrigin ?? localOrigin('democracy')
+      const expectedOrigin = requestData?.siteOrigin ?? siteOrigin('democracy')
       const safeUrl = validateRedirectUrl(redirectUrl, expectedOrigin, '/verify/callback')
       clearPendingRequestId()
       window.location.assign(safeUrl)
     } catch (err) {
       if (err instanceof WebAuthnCancelledError) {
-        setCancelNotice('Passkey confirmation was cancelled. This request is still pending — you can retry approval or decline below.')
+        setCancelNotice('The passkey prompt closed before the vote was confirmed. The request is still open: approve or decline below.')
       } else {
         setActionError(err)
       }
@@ -155,7 +160,7 @@ export function VerifyPage({
         params: { requestId },
         body: {},
       })
-      const expectedOrigin = requestData?.siteOrigin ?? localOrigin('democracy')
+      const expectedOrigin = requestData?.siteOrigin ?? siteOrigin('democracy')
       const safeUrl = validateRedirectUrl(redirectUrl, expectedOrigin, '/verify/callback')
       clearPendingRequestId()
       window.location.assign(safeUrl)
@@ -165,16 +170,18 @@ export function VerifyPage({
     }
   }
 
-  const needsEnrollment =
-    actionError instanceof OriginApiError && actionError.code === 'PASS_REQUIRED'
-  const passBlocked =
-    actionError instanceof OriginApiError &&
-    (actionError.code === 'PASS_REVOKED' || actionError.code === 'PASS_EXPIRED' || actionError.code === 'PASS_INVALID')
   const terminalRequest =
     (loadError instanceof OriginApiError &&
       (loadError.code === 'REQUEST_EXPIRED' || loadError.code === 'REQUEST_CLOSED' || loadError.code === 'NOT_FOUND')) ||
     (actionError instanceof OriginApiError &&
-      (actionError.code === 'REQUEST_EXPIRED' || actionError.code === 'REQUEST_CLOSED' || actionError.code === 'POLL_CLOSED'))
+      (actionError.code === 'REQUEST_EXPIRED' || actionError.code === 'REQUEST_CLOSED' || actionError.code === 'POLL_CLOSED' ||
+        actionError.code === 'DUPLICATE_VOTE'))
+
+  // A request that can no longer be answered is forgotten, so signing in later goes to the wallet, not back here.
+  const finished = Boolean(requestData?.previousChoice) || terminalRequest
+  useEffect(() => {
+    if (finished) clearPendingRequestId()
+  }, [finished])
 
   if (!requestId) {
     return (
@@ -185,7 +192,7 @@ export function VerifyPage({
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <a
-              href={localOrigin('democracy')}
+              href={siteOrigin('democracy')}
               className="inline-flex items-center rounded-lg bg-origin-cyan px-4 py-2 text-sm font-semibold text-origin-bg hover:bg-[#7ae7f7]"
             >
               Open ORIGIN Democracy
@@ -204,7 +211,7 @@ export function VerifyPage({
       <div className="mx-auto max-w-xl py-6">
         <Card
           title="Sign in to review verification request"
-          subtitle="ORIGIN Democracy asked you to authorize a protected ballot. Sign in with your passkey to inspect the exact action before deciding."
+          subtitle="ORIGIN Democracy is asking you to confirm a vote. Sign in to see exactly what you are approving."
           accent="cyan"
         >
           {cancelNotice && (
@@ -221,14 +228,14 @@ export function VerifyPage({
           <div className="flex flex-wrap gap-3">
             <Button variant="teal" size="lg" loading={actionBusy === 'login'} onClick={() => void handleSignIn()}>
               <KeyIcon size={18} />
-              Sign in with passkey
+              Sign in
             </Button>
             <Button variant="secondary" size="lg" onClick={() => navigate('/')}>
-              Create passkey / enroll
+              Create a wallet
             </Button>
           </div>
           <p className="mt-4 text-xs text-origin-muted">
-            Signing in only lets you inspect the request — a separate fresh passkey approval is required to authorize the ballot.
+            Signing in only lets you read the request. Your vote is counted only after you confirm it with your fingerprint, face or screen lock.
           </p>
         </Card>
       </div>
@@ -249,7 +256,7 @@ export function VerifyPage({
         <ErrorDisplay error={loadError} title="Verification request unavailable" />
         <div className="flex flex-wrap gap-3">
           <a
-            href={localOrigin('democracy')}
+            href={siteOrigin('democracy')}
             className="inline-flex items-center rounded-lg bg-origin-cyan px-4 py-2 text-sm font-semibold text-origin-bg hover:bg-[#7ae7f7]"
           >
             Return to ORIGIN Democracy
@@ -262,13 +269,39 @@ export function VerifyPage({
     )
   }
 
+  if (requestData.previousChoice) {
+    return (
+      <div className="mx-auto max-w-xl py-6">
+        <Card title="You already voted" accent="green" badge={<StatusBadge tone="success">Vote counted</StatusBadge>}>
+          <p className="text-sm text-origin-text">
+            This wallet already voted <strong>{requestData.previousChoice}</strong> in this poll. Each wallet can vote once, so there is
+            nothing to approve.
+          </p>
+          <p className="mt-2 text-xs text-origin-muted">{requestData.question}</p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <a
+              href={requestData.siteOrigin}
+              onClick={() => clearPendingRequestId()}
+              className="inline-flex items-center rounded-lg bg-origin-cyan px-4 py-2 text-sm font-semibold text-origin-bg hover:bg-[#7ae7f7]"
+            >
+              Back to {requestData.site}
+            </a>
+            <Button variant="secondary" onClick={() => navigate('/')}>
+              Return to Wallet home
+            </Button>
+          </div>
+        </Card>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto max-w-2xl space-y-6 py-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <StatusBadge tone="info">Action consent · Fresh passkey proof required</StatusBadge>
+          <StatusBadge tone="info">Confirm with your fingerprint, face or screen lock</StatusBadge>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-origin-text sm:text-3xl">
-            Approve protected vote?
+            Confirm your vote
           </h1>
         </div>
         <Countdown expiresAt={requestData.expiresAt} label="Request expires in" />
@@ -283,14 +316,9 @@ export function VerifyPage({
       {actionError ? (
         <div className="space-y-3">
           <ErrorDisplay error={actionError} title="Authorization could not be completed" />
-          {(needsEnrollment || passBlocked) && (
-            <Button variant="primary" onClick={() => navigate('/')}>
-              Return to Wallet home to check enrollment
-            </Button>
-          )}
           {terminalRequest && (
             <a
-              href={localOrigin('democracy')}
+              href={siteOrigin('democracy')}
               className="inline-flex items-center rounded-lg bg-origin-cyan px-4 py-2 text-sm font-semibold text-origin-bg hover:bg-[#7ae7f7]"
             >
               Start a fresh vote on ORIGIN Democracy
@@ -324,7 +352,7 @@ export function VerifyPage({
             </p>
             <p className="mt-1 text-2xl font-bold text-origin-text">{requestData.optionLabel}</p>
             <p className="mt-1 text-xs text-origin-muted">
-              This ballot choice is locked on the server. ORIGIN Democracy receives only a single-use authorization code for this specific vote — never your Human Pass or authenticator metadata.
+              This choice is locked on the server. ORIGIN Democracy receives only a one-time code for this vote. It never sees your passkey.
             </p>
           </div>
 
@@ -338,7 +366,7 @@ export function VerifyPage({
               onClick={() => void handleApprove()}
             >
               <ShieldCheckIcon size={18} />
-              Approve with passkey
+              Approve with biometrics
             </Button>
             <Button
               variant="danger"
