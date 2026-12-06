@@ -51,15 +51,14 @@ export function WalletCard({ profile, current }: { profile: Profile; current: st
         {devices.map(device => (
           <li
             key={`${device.index}-${device.label}`}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-origin-border/80 bg-origin-bg/40 px-3 py-2 text-sm"
+            className="flex flex-col gap-1 rounded-lg border border-origin-border/80 bg-origin-bg/40 px-3 py-2 text-sm"
           >
             <span className="flex items-center gap-2 text-origin-text">
               {device.label}
               {device.label === current && <StatusBadge tone="info">This device</StatusBadge>}
             </span>
             <span className="text-xs text-origin-muted">
-              {profile.passkeys.length > 1 ? `Passkey ${device.index + 1} · ` : ''}
-              {describePasskey(device.passkey)} · last used {formatUnixTime(device.lastSeenAt)}
+              Last used {formatUnixTime(device.lastSeenAt)} · {profile.passkeys.length > 1 ? `Passkey ${device.index + 1} · ` : ''}{describePasskey(device.passkey)}
             </span>
           </li>
         ))}
